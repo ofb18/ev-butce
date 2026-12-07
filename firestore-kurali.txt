@@ -1,0 +1,12 @@
+Firebase projesi: uyelik-islemleri (kimlik: market-listesi-a9bec), diğer uygulamalarla ortak.
+Firebase konsolu → Firestore Database → Rules (Kurallar) bölümünde,
+Rules içinde "match /databases/{database}/documents { ... }" bloğunun İÇİNDE
+aşağıdaki butce bloğu bulunmalı; yoksa ekleyip Publish (Yayınla) de. Diğer uygulamaların kurallarına dokunma.
+
+    // Ev Bütçesi: herkes sadece kendi verisini okur ve yazar
+    match /butce/{uid} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+      match /aylar/{ay} {
+        allow read, write: if request.auth != null && request.auth.uid == uid;
+      }
+    }
