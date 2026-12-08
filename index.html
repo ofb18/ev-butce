@@ -422,10 +422,11 @@ $('#f').onsubmit=e=>{
   const n=f.n.value.trim();let from=1,to=1;const mm=n.match(/^(\d+)\s*\/\s*(\d+)$/);
   if(mm){from=+mm[1];to=+mm[2]}else if(/^\d+$/.test(n)){to=+n}
   if(to>48||from<1||from>to){toast('Taksit 1–48 arasında olmalı (örn. 6 veya 3/9)');return}
-  const each=mm||to===1?r2(a):r2(a/to);
-  for(let k=from;k<=to;k++){const i=k-from,key=shift(cur,i);M(key).tx.push({id:rid(),d:addM(f.d.value,i),s,c:f.c.value,p:f.p.value,a:each,i:to>1?k+'/'+to:''});dirty(key)}
+  // Bankalar gibi: taksitler kuruşa aşağı yuvarlanır, artan kuruş ilk taksite eklenir (3.750,11 → 1.250,05 + 1.250,03 + 1.250,03)
+  const each=mm||to===1?r2(a):Math.floor(Math.round(a*100)/to)/100,first=mm||to===1?each:r2(a-each*(to-1));
+  for(let k=from;k<=to;k++){const i=k-from,key=shift(cur,i);M(key).tx.push({id:rid(),d:addM(f.d.value,i),s,c:f.c.value,p:f.p.value,a:k===from?first:each,i:to>1?k+'/'+to:''});dirty(key)}
   const keep=f.d.value;resetForm();f.d.value=keep;render();f.s.focus();
-  toast(to>1?`${to-from+1} taksit eklendi (${tl(each)} / ay)`:'Eklendi');
+  toast(to>1?`${to-from+1} taksit eklendi (${first!==each?'ilki '+tl(first)+', sonra ':''}${tl(each)} / ay)`:'Eklendi');
 };
 document.addEventListener('click',e=>{
   const b=e.target.closest('button,[data-go]');if(!b)return;const d=b.dataset;
