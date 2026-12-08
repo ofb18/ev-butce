@@ -54,6 +54,11 @@ input.amt{text-align:right}
 .row b{text-align:right;white-space:nowrap}
 .main{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(0,1fr);gap:32px 44px;align-items:start}
 form.add{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;align-items:end;background:var(--soft);padding:10px;margin-bottom:10px}
+/* Harcama formu: ekranın altına sabit panel */
+form.add{position:fixed;left:0;right:0;bottom:0;z-index:8;margin:0;border-top:3px solid var(--ink);box-shadow:0 -8px 24px rgb(0 0 0/.12);padding:10px max(4vw,16px) calc(10px + env(safe-area-inset-bottom))}
+form.add .ft{grid-column:1/-1;font-weight:800;font-size:15px;display:flex;justify-content:space-between;align-items:center}
+@media(min-width:981px){form#f.add{grid-template-columns:10em minmax(0,1fr) 9em 9em 9em 7em auto}form#f.add .w{grid-column:auto}form#f.add .bt{grid-column:auto}}
+body.fo{padding-bottom:var(--fh,220px)}body.fo #toast{bottom:calc(var(--fh,220px) + 12px)}
 form.add .w{grid-column:span 3}form.add .bt{grid-column:1/-1;justify-content:flex-end}
 form.add label{font-size:12px;color:var(--mut);display:grid;gap:2px}
 .tools{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 6px}
@@ -163,6 +168,7 @@ summary{cursor:pointer;font-weight:800;font-stretch:112%;font-size:20px;min-heig
 <section class="band pane" data-pane="h"><div class="wrap">
   <div class="tools" style="justify-content:space-between;align-items:center"><button class="pri" id="openF">+ Harcama ekle</button><input id="q" placeholder="Ara…" style="max-width:260px"></div>
   <form class="add" id="f" autocomplete="off" hidden>
+    <div class="ft"><span id="fT">Yeni harcama</span></div>
     <label>Tarih<input type="date" name="d" required></label>
     <label class="w">Harcama<input name="s" placeholder="Örn. ANKA GROSS" required></label>
     <label>Kart<select name="c"></select></label>
@@ -400,16 +406,19 @@ $('#cut').onchange=e=>{S.set.cut=Math.min(31,Math.max(0,parseInt(e.target.value)
 addEventListener('hashchange',()=>{const h=location.hash.match(/^#ay-(\d{4}-\d{2})$/);if(h&&h[1]!==cur){cur=h[1];autoCur=false;render()}});
 $('#due').onchange=e=>{M().due=e.target.value;dirty(cur);render()};
 $('#q').oninput=e=>{q=e.target.value.trim();render()};
-function resetForm(){const f=$('#f');f.s.value='';f.a.value='';f.n.value='';f.n.disabled=false;$('#sb').textContent='Ekle';editId=null}
-$('#cancel').onclick=()=>{resetForm();$('#f').hidden=true;render()};
-$('#openF').onclick=()=>{const f=$('#f');f.hidden=!f.hidden;if(!f.hidden)f.s.focus()};
+function resetForm(){const f=$('#f');f.s.value='';f.a.value='';f.n.value='';f.n.disabled=false;$('#sb').textContent='Ekle';$('#fT').textContent='Yeni harcama';editId=null}
+function sheet(open){const f=$('#f');f.hidden=!open;document.body.classList.toggle('fo',open);if(open)document.body.style.setProperty('--fh',(f.offsetHeight+16)+'px')}
+addEventListener('resize',()=>{if(!$('#f').hidden)sheet(true)});
+$('#cancel').onclick=()=>{const had=editId;resetForm();sheet(false);if(had)render()};
+$('#openF').onclick=()=>{const f=$('#f');if(!f.hidden&&!editId){sheet(false);return}resetForm();render();sheet(true);f.s.focus()};
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#f').hidden)$('#cancel').click()});
 function tab(t){for(const b of document.querySelectorAll('.tab'))b.classList.toggle('on',b.dataset.tab===t);for(const p of document.querySelectorAll('.pane'))p.hidden=p.dataset.pane!==t;try{localStorage.setItem('evbutce.tab',t)}catch(e){}}
 for(const b of document.querySelectorAll('.tab'))b.onclick=()=>tab(b.dataset.tab);
 try{const t=localStorage.getItem('evbutce.tab');if(t&&document.querySelector('[data-pane="'+t+'"]'))tab(t)}catch(e){}
 $('#f').onsubmit=e=>{
   e.preventDefault();const f=e.target,s=f.s.value.trim(),a=num(f.a.value);
   if(!s||!a){toast('Harcama adı ve tutar gerekli');return}
-  if(editId){const t=M().tx.find(x=>x.id===editId);if(t){Object.assign(t,{d:f.d.value,s,c:f.c.value,p:f.p.value,a:r2(a)});dirty(cur)}resetForm();render();toast('Güncellendi');return}
+  if(editId){const t=M().tx.find(x=>x.id===editId);if(t){Object.assign(t,{d:f.d.value,s,c:f.c.value,p:f.p.value,a:r2(a)});dirty(cur)}resetForm();sheet(false);render();toast('Güncellendi');return}
   const n=f.n.value.trim();let from=1,to=1;const mm=n.match(/^(\d+)\s*\/\s*(\d+)$/);
   if(mm){from=+mm[1];to=+mm[2]}else if(/^\d+$/.test(n)){to=+n}
   if(to>48||from<1||from>to){toast('Taksit 1–48 arasında olmalı (örn. 6 veya 3/9)');return}
@@ -424,7 +433,7 @@ document.addEventListener('click',e=>{
   if(d.go){go(d.go);return}
   if(d.ed){const t=M().tx.find(x=>x.id===d.ed);if(!t)return;const f=$('#f');editId=t.id;f.d.value=t.d;f.s.value=t.s;f.a.value=fmt(t.a);f.n.value=t.i;f.n.disabled=true;
     if(!S.set.cards.includes(t.c))S.set.cards.push(t.c);if(!S.set.people.some(p=>p.n===t.p))S.set.people.push({n:t.p,ev:false});
-    render();f.c.value=t.c;f.p.value=t.p;$('#sb').textContent='Güncelle';f.hidden=false;f.scrollIntoView({block:'center'});f.s.focus();return}
+    render();f.c.value=t.c;f.p.value=t.p;$('#sb').textContent='Güncelle';$('#fT').textContent='Harcamayı değiştir';sheet(true);f.s.focus({preventScroll:true});return}
   if(d.del){const m=M(),i=m.tx.findIndex(x=>x.id===d.del);if(i<0)return;const [t]=m.tx.splice(i,1),k=cur;dirty(k);render();toast('Silindi: '+t.s,()=>{M(k).tx.splice(i,0,t);dirty(k);render()});return}
   if(d.add){M()[d.add].push(d.add==='fix'?{n:'',a:0,ok:false}:{n:'',a:0});dirty(cur);render();const ins=document.querySelectorAll(`[data-l="${d.add}"][data-f="n"]`);ins[ins.length-1]?.focus();return}
   if(d.rm){const arr=M()[d.rm],i=+d.i,[x]=arr.splice(i,1),k=cur,l=d.rm;dirty(k);render();toast('Silindi: '+(x.n||'satır'),()=>{M(k)[l].splice(i,0,x);dirty(k);render()});return}
