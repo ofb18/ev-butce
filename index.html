@@ -349,7 +349,7 @@ function render(){
   $('#tl').innerHTML=cs.map((x,i)=>`<span>${TRS[i]}<b>${x.tot?Math.round(x.tot/1000).toLocaleString('tr-TR')+' b':''}</b></span>`).join('');
   // ayarlar
   $('#pp').innerHTML=S.set.people.map((p,i)=>`<div class="pl"><span style="color:${p.ev?'inherit':'var(--red)'}">${esc(p.n)}</span><label><input type="checkbox" class="chk" data-pev="${i}" ${p.ev?'checked':''}>Ev</label><button class="x" data-prm="${i}" aria-label="Kaldır">✕</button></div>`).join('');
-  const ys=[...new Set([sy,cur.slice(0,4),String(new Date().getFullYear()),...Object.keys(S.set.yt)])].sort();
+  const Y0=new Date().getFullYear(),ys=[...new Set([sy,cur.slice(0,4),String(Y0-1),String(Y0),String(Y0+1),String(Y0+2),...Object.keys(S.set.yt)])].sort();
   $('#sy').innerHTML=ys.map(y=>`<option${y===sy?' selected':''}>${y}</option>`).join('');
   const yv=S.set.yt[sy]||{};
   if(document.activeElement?.dataset?.yc===undefined)$('#sal').innerHTML=`<thead><tr><th></th>${TRS.map(n=>`<th class="n">${n}</th>`).join('')}</tr></thead><tbody>${YR.map(r=>`<tr><th>${r.n}</th>${TRM.map((_,i)=>`<td><input class="live amt" data-yr="${r.k}" data-yc="${i}" value="${yv[r.k]?.[i]?fmt(yv[r.k][i]):''}" inputmode="decimal" placeholder="0" aria-label="${r.n} ${TRM[i]}"></td>`).join('')}</tr>`).join('')}</tbody>`;
