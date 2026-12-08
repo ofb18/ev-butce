@@ -196,6 +196,7 @@ summary{cursor:pointer;font-weight:800;font-stretch:112%;font-size:20px;min-heig
 <section class="band pane" data-pane="a" hidden><div class="wrap" id="set">
   <div class="who" style="margin-bottom:18px"><span id="who"></span><button id="out" style="min-height:36px">Çıkış</button></div>
   <label class="lbl" style="display:grid;gap:2px;max-width:22em;margin-bottom:24px">Kart kesim günü (ayın kaçı)<input type="number" id="cut" min="1" max="31" inputmode="numeric" placeholder="Örn. 14"><span class="note">Bu güne kadar (dahil) önceki ayın ekstresi gösterilir. Boş bırakırsan takvim ayı kullanılır.</span></label>
+  <div style="max-width:560px;margin-bottom:28px"><h2>Eşinle paylaş</h2><div id="share"></div></div>
   <div class="cols">
     <div><h2>Kişiler</h2><p class="note">“Ev” işaretli olanlar evin harcaması sayılır; diğerleri sana borçlanır.</p><div id="pp"></div>
       <form class="inl" id="fp"><input name="n" placeholder="Yeni kişi"><button>Ekle</button></form></div>
@@ -238,7 +239,7 @@ const normM=m=>({tx:Array.isArray(m?.tx)?m.tx.map(t=>({id:String(t.id||rid()),d:
   inc:Array.isArray(m?.inc)?m.inc.map(x=>({n:String(x.n||''),a:r2(x.a)})):[],
   fix:Array.isArray(m?.fix)?m.fix.map(x=>({n:String(x.n||''),a:r2(x.a),ok:!!x.ok})):[],
   pay:(m&&typeof m.pay==='object'&&m.pay)?Object.fromEntries(Object.entries(m.pay).map(([k,v])=>[k,r2(v)])):{},due:String(m?.due||'')});
-const normSet=s=>({cards:Array.isArray(s?.cards)&&s.cards.length?s.cards.map(String):clone(DEF.cards),people:Array.isArray(s?.people)&&s.people.length?s.people.map(p=>({n:String(p.n),ev:!!p.ev})):clone(DEF.people),cut:Math.min(31,Math.max(0,parseInt(s?.cut)||0))});
+const normSet=s=>({cards:Array.isArray(s?.cards)&&s.cards.length?s.cards.map(String):clone(DEF.cards),people:Array.isArray(s?.people)&&s.people.length?s.people.map(p=>({n:String(p.n),ev:!!p.ev})):clone(DEF.people),cut:Math.min(31,Math.max(0,parseInt(s?.cut)||0)),members:Array.isArray(s?.members)?s.members.map(x=>String(x).toLowerCase()):[],ownerEmail:String(s?.ownerEmail||'')});
 // Kesim gününe göre içinde bulunulan ekstre ayı: kesim günü dahil önceki ay sayılır
 const curMonth=()=>{const d=new Date(),ym=d.getFullYear()+'-'+pad(d.getMonth()+1),c=S?.set?.cut||0;return c&&d.getDate()<=c?shift(ym,-1):ym};
 
@@ -246,7 +247,7 @@ let S={set:normSet(null),m:{}};
 let cur=today().slice(0,7);
 let autoCur=true;
 const hm=location.hash.match(/^#ay-(\d{4}-\d{2})$/);if(hm){cur=hm[1];autoCur=false}
-let fb=null,uid='',unsubs=[],editId=null,fp='',q='',needR=false,undo=null;
+let fb=null,uid='',root='',me='',unsubs=[],editId=null,fp='',q='',needR=false,undo=null;
 const LS='evbutce.v1';
 const M=(k=cur)=>S.m[k]||(S.m[k]=normM(null));
 
@@ -258,7 +259,7 @@ function flush(){
   const ks=[...pend];pend.clear();
   if(!fb){try{localStorage.setItem(LS,JSON.stringify(S));st('Bu cihaza kaydedildi')}catch(e){st('Kaydedilemedi',1)}return}
   for(const k of ks){
-    const ref=k==='ayar'?fb.fs.doc(fb.db,'butce',uid):fb.fs.doc(fb.db,'butce',uid,'aylar',k);
+    const ref=k==='ayar'?fb.fs.doc(fb.db,'butce',root):fb.fs.doc(fb.db,'butce',root,'aylar',k);
     fb.fs.setDoc(ref,clone(k==='ayar'?S.set:M(k))).catch(e=>{console.error(e);st(e.code==='permission-denied'?'Kaydedilemedi: Firestore kuralları izin vermiyor':'Kaydedilemedi: '+(e.code||e.message),1)});
   }
 }
@@ -342,6 +343,13 @@ function render(){
   $('#tl').innerHTML=cs.map((x,i)=>`<span>${TRS[i]}<b>${x.tot?Math.round(x.tot/1000).toLocaleString('tr-TR')+' b':''}</b></span>`).join('');
   // ayarlar
   $('#pp').innerHTML=S.set.people.map((p,i)=>`<div class="pl"><span style="color:${p.ev?'inherit':'var(--red)'}">${esc(p.n)}</span><label><input type="checkbox" class="chk" data-pev="${i}" ${p.ev?'checked':''}>Ev</label><button class="x" data-prm="${i}" aria-label="Kaldır">✕</button></div>`).join('');
+  const own=!fb||root===uid;
+  $('#share').innerHTML=own?`<p class="note" style="margin-top:-6px">Eklediğin kişi kendi hesabıyla girince bu bütçeyi görür ve düzenler. Google ile girdiği e-postayı yaz.</p>
+    ${S.set.members.map((m,i)=>`<div class="pl" style="grid-template-columns:minmax(0,1fr) auto"><span>${esc(m)}</span><button class="x" data-mrm="${i}" aria-label="Paylaşımı kaldır">✕</button></div>`).join('')}
+    <form class="inl" id="fm"><input name="e" type="email" placeholder="esinin@gmail.com" required><button>Paylaş</button></form>
+    ${S.set.members.length?'<div class="sub"><button type="button" id="slink">Uygulama linkini gönder</button></div>':''}`
+    :`<p>Bu bütçe <b>${esc(S.set.ownerEmail||'eşin')}</b> ile ortak. Yaptığın her değişikliği o da görür.</p>`;
+  $('#wipe').hidden=!own;
   $('#cc').innerHTML=S.set.cards.map((k,i)=>`<div class="pl" style="grid-template-columns:minmax(0,1fr) auto"><span>${esc(k)}</span><button class="x" data-crm="${i}" aria-label="Kaldır">✕</button></div>`).join('');
 }
 function safeRender(){const a=document.activeElement;if(a&&a.classList&&a.classList.contains('live')){needR=true;return}render()}
@@ -394,6 +402,14 @@ document.addEventListener('click',e=>{
   if(d.prm){const i=+d.prm,[p]=S.set.people.splice(i,1);dirty('ayar');render();toast('Kaldırıldı: '+p.n,()=>{S.set.people.splice(i,0,p);dirty('ayar');render()});return}
   if(d.crm){const i=+d.crm,[k]=S.set.cards.splice(i,1);dirty('ayar');render();toast('Kaldırıldı: '+k,()=>{S.set.cards.splice(i,0,k);dirty('ayar');render()});return}
 });
+document.addEventListener('submit',e=>{if(e.target.id!=='fm')return;e.preventDefault();
+  const m=e.target.e.value.trim().toLowerCase();if(!m)return;if(m===me){toast('Kendi e-postanı eklemene gerek yok');return}
+  if(S.set.members.includes(m)){toast('Bu adres zaten ekli');return}
+  S.set.members.push(m);S.set.ownerEmail=me;dirty('ayar');render();toast(m+' eklendi. Şimdi linki gönder.')});
+document.addEventListener('click',e=>{const b=e.target.closest('[data-mrm],#slink');if(!b)return;
+  if(b.id==='slink'){const url=location.origin+location.pathname,txt='Ev bütçemizi birlikte takip edelim. Senin için eklediğim e-postayla giriş yap.';
+    if(navigator.share)navigator.share({title:'Ev Bütçesi',text:txt,url}).catch(()=>{});else navigator.clipboard?.writeText(url).then(()=>toast('Link kopyalandı: '+url),()=>toast(url));return}
+  const i=+b.dataset.mrm,[m]=S.set.members.splice(i,1);dirty('ayar');render();toast('Paylaşım kaldırıldı: '+m)});
 document.addEventListener('change',e=>{
   const t=e.target,d=t.dataset;
   if(d.l){const x=M()[d.l][+d.i];if(!x)return;x[d.f]=d.f==='a'?num(t.value):t.value.trim();dirty(cur);needR=true;return}
@@ -444,20 +460,28 @@ const show=app=>{$('#login').hidden=app;$('#app').hidden=!app};
 function stop(){unsubs.forEach(u=>u());unsubs=[];S={set:normSet(null),m:{}};pend.clear()}
 function onUser(u){
   stop();
-  if(!u){uid='';show(false);return}
-  uid=u.uid;$('#who').textContent=u.email||u.displayName||'';show(true);render();
+  if(!u){uid=root=me='';show(false);return}
+  uid=u.uid;root=uid;me=(u.email||'').toLowerCase();$('#who').textContent=u.email||u.displayName||'';show(true);render();
   const {fs,db}=fb;st('Veriler yükleniyor…');
+  // Eşinin paylaştığı bütçe var mı? (members alanında bu e-posta geçen başka bir kayıt)
+  (async()=>{let r=uid;
+    if(me)try{const qs=await fs.getDocs(fs.query(fs.collection(db,'butce'),fs.where('members','array-contains',me)));const d=qs.docs.find(x=>x.id!==uid);if(d)r=d.id}catch(e){console.warn('Paylaşım sorgusu:',e.code||e)}
+    if(uid!==u.uid)return;root=r;listen();
+  })();
+}
+function listen(){
+  const {fs,db}=fb;
   const lt=setTimeout(()=>st('Veriler henüz gelmedi; internet bağlantını kontrol et',1),10000);
-  unsubs.push(fs.onSnapshot(fs.collection(db,'butce',uid,'aylar'),{includeMetadataChanges:true},snap=>{
+  unsubs.push(fs.onSnapshot(fs.collection(db,'butce',root,'aylar'),{includeMetadataChanges:true},snap=>{
     clearTimeout(lt);
     for(const ch of snap.docChanges()){const id=ch.doc.id;if(!/^\d{4}-\d{2}$/.test(id)||pend.has(id)||ch.doc.metadata.hasPendingWrites)continue;
       if(ch.type==='removed')delete S.m[id];else S.m[id]=normM(ch.doc.data())}
     st(snap.metadata.hasPendingWrites?'Kaydediliyor…':snap.metadata.fromCache?'Çevrimdışı: değişiklikler bağlanınca gönderilecek':'Kaydedildi');
     safeRender();
   },e=>{clearTimeout(lt);st(e.code==='permission-denied'?'Erişim reddedildi: Firestore kurallarına butce bloğu eklenmeli':'Bağlantı hatası: '+e.code,1)}));
-  unsubs.push(fs.onSnapshot(fs.doc(db,'butce',uid),s=>{
+  unsubs.push(fs.onSnapshot(fs.doc(db,'butce',root),s=>{
     if(s.exists()){if(!pend.has('ayar')&&!s.metadata.hasPendingWrites){S.set=normSet(s.data());safeRender()}}
-    else if(!s.metadata.fromCache){S.set=normSet(null);dirty('ayar')}
+    else if(!s.metadata.fromCache&&root===uid){S.set=normSet(null);dirty('ayar')}
   },()=>{}));
 }
 async function startFirebase(){
@@ -483,7 +507,7 @@ $('#forgot').onclick=async()=>{const em=$('#eMail').value.trim(),o=$('#lErr');if
 $('#out').onclick=()=>{if(fb)fb.A.signOut(fb.auth)};
 $('#wipe').onclick=()=>{$('#wipeq').innerHTML='Tüm aylar ve ayarlar kalıcı olarak silinecek. Önce yedek indirmen iyi olur. <button id="wipeok" class="pri" style="margin-top:6px">Evet, hepsini sil</button>';
   $('#wipeok').onclick=async()=>{try{
-    if(fb){const {fs,db}=fb;const b=fs.writeBatch(db);for(const k of Object.keys(S.m))b.delete(fs.doc(db,'butce',uid,'aylar',k));b.delete(fs.doc(db,'butce',uid));await b.commit()}
+    if(fb){const {fs,db}=fb;const b=fs.writeBatch(db);for(const k of Object.keys(S.m))b.delete(fs.doc(db,'butce',root,'aylar',k));b.delete(fs.doc(db,'butce',root));await b.commit()}
     else localStorage.removeItem(LS);
     S={set:normSet(null),m:{}};if(fb)dirty('ayar');$('#wipeq').textContent='Verilerin silindi.';render();
   }catch(e){$('#wipeq').textContent='Silinemedi: '+(e.code||e.message)}}};

@@ -1,12 +1,18 @@
 Firebase projesi: uyelik-islemleri (kimlik: market-listesi-a9bec), diğer uygulamalarla ortak.
 Firebase konsolu → Firestore Database → Rules (Kurallar) bölümünde,
 Rules içinde "match /databases/{database}/documents { ... }" bloğunun İÇİNDE
-aşağıdaki butce bloğu bulunmalı; yoksa ekleyip Publish (Yayınla) de. Diğer uygulamaların kurallarına dokunma.
+aşağıdaki butce bloğu bulunmalı. Eski butce bloğu varsa SİL, yerine bunu yapıştır
+ve Publish (Yayınla) de. Diğer uygulamaların kurallarına dokunma.
 
-    // Ev Bütçesi: herkes sadece kendi verisini okur ve yazar
+    // Ev Bütçesi: sahibi ve eşi (members listesindeki e-posta) okur ve yazar
     match /butce/{uid} {
-      allow read, write: if request.auth != null && request.auth.uid == uid;
+      function sahip() { return request.auth != null && request.auth.uid == uid; }
+      function uye(d) { return request.auth != null && request.auth.token.email != null
+                          && request.auth.token.email in d.get('members', []); }
+      allow read: if sahip() || uye(resource.data);
+      allow create, delete: if sahip();
+      allow update: if sahip() || uye(resource.data);
       match /aylar/{ay} {
-        allow read, write: if request.auth != null && request.auth.uid == uid;
+        allow read, write: if sahip() || uye(get(/databases/$(database)/documents/butce/$(uid)).data);
       }
     }
