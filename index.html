@@ -188,6 +188,7 @@ summary{cursor:pointer;font-weight:800;font-stretch:112%;font-size:20px;min-heig
 
 <section class="band pane" data-pane="g" hidden><div class="wrap">
   <div style="display:flex;flex-wrap:wrap;gap:16px 40px;align-items:end;margin-bottom:20px"><label class="lbl" style="display:grid;gap:2px;width:14em">Ekstre son ödeme günü<input type="date" id="due"></label><div id="gold" class="gold"></div></div>
+  <section id="eminG" style="margin-bottom:24px" hidden><h2>Eminevim</h2><div id="emins2"></div></section>
   <div class="split2">
     <section><h2>Gelecek</h2><div class="lst inc" id="inc"></div></section>
     <section><h2>Gidecek</h2><div class="lst" id="fix"></div></section>
@@ -222,6 +223,7 @@ summary{cursor:pointer;font-weight:800;font-stretch:112%;font-size:20px;min-heig
   </div>
 </div></section>
 </div>
+<dialog id="ask" style="border:2px solid var(--ink);background:var(--bg);color:var(--ink);padding:18px;max-width:min(440px,92vw)"><p id="askm" style="margin:0 0 14px;font-weight:700"></p><div id="askb" class="sub"></div></dialog>
 <div id="toast" role="status"><span id="tm"></span><button id="tu" hidden>Geri al</button></div>
 
 <script>
@@ -378,7 +380,8 @@ function render(){
   $('#salq').innerHTML=hasOld?`${sy} aylarında elle yazılmış maaş / aidat / Eminevim satırları var. <button type="button" id="salimp" style="margin-top:6px;min-height:36px">Tabloya aktar</button>`:'';
   {const L=S.set.emin;if(L.length){const pd=L.filter(x=>x.ok),sum=pd.reduce((s,x)=>s+x.a,0),gr=pd.reduce((s,x)=>s+x.gr,0),nx=L.find(x=>!x.ok);
     $('#emins').innerHTML=`<div class="pr" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));border:0"><div><small>Ödenen</small><br><b>${pd.length} / ${L.length} taksit</b></div><div><small>Toplam ödenen</small><br><b>${tl(sum)}</b></div><div><small>Altın karşılığı</small><br><b>${gr.toLocaleString('tr-TR',{maximumFractionDigits:2})} gr</b>${gold.p?`<br><small>bugün ≈ ${tl(gr*gold.p)}</small>`:''}</div>${nx?`<div><small>Sıradaki</small><br><b>${tl(nx.a)}</b><br><small>${esc(dshow(nx.d))} ${nx.d.slice(0,4)}</small></div>`:''}</div>`}
-  else $('#emins').innerHTML='<p class="note">Henüz tablo yüklenmedi.</p>'}
+  else $('#emins').innerHTML='<p class="note">Henüz tablo yüklenmedi.</p>';
+   $('#eminG').hidden=!L.length;$('#emins2').innerHTML=L.length?$('#emins').innerHTML:''}
   renderGold();
   const own=!fb||root===uid;
   $('#share').innerHTML=own?`<p class="note" style="margin-top:-6px">Eklediğin kişi kendi hesabıyla girince bu bütçeyi görür ve düzenler. Google ile girdiği e-postayı yaz.</p>
@@ -396,6 +399,16 @@ document.addEventListener('focusout',()=>setTimeout(()=>{if(needR)safeRender()},
 let tt=0;
 function toast(msg,und){$('#tm').textContent=msg;$('#tu').hidden=!und;undo=und||null;$('#toast').classList.add('on');clearTimeout(tt);tt=setTimeout(()=>{$('#toast').classList.remove('on');undo=null},6000)}
 $('#tu').onclick=()=>{if(undo){undo();undo=null}$('#toast').classList.remove('on')};
+
+/* ---------- soru penceresi ---------- */
+function ask(msg,opts){return new Promise(res=>{const d=$('#ask');$('#askm').textContent=msg;
+  $('#askb').innerHTML=opts.map((o,i)=>`<button type="button" class="${i===0?'pri':''}" data-a="${i}">${esc(o)}</button>`).join('')+'<button type="button" class="ghost" data-a="-1">Vazgeç</button>';
+  const done=v=>{d.close();res(v)};$('#askb').onclick=e=>{const b=e.target.closest('[data-a]');if(b)done(+b.dataset.a)};d.oncancel=e=>{e.preventDefault();done(-1)};d.showModal()})}
+// Aynı taksitli alışverişin diğer aylardaki taksitleri (aynı ad/kart/kişi, aynı taksit sayısı, ay farkı = taksit farkı)
+function siblings(k,t){const mm=String(t.i||'').match(/^(\d+)\/(\d+)$/);if(!mm)return[];const n=+mm[1],N=+mm[2],out=[];
+  for(let j=1;j<=N;j++){if(j===n)continue;const kk=shift(k,j-n),m=S.m[kk];if(!m)continue;
+    const x=m.tx.find(x=>x.i===j+'/'+N&&x.s===t.s&&x.c===t.c&&x.p===t.p);if(x)out.push({k:kk,x,j})}
+  return out}
 
 /* ---------- olaylar ---------- */
 function go(k,auto){autoCur=!!auto;cur=k;editId=null;resetForm();history.replaceState(null,'',auto?location.pathname+location.search:'#ay-'+k);render()}
@@ -418,7 +431,13 @@ try{const t=localStorage.getItem('evbutce.tab');if(t&&document.querySelector('[d
 $('#f').onsubmit=e=>{
   e.preventDefault();const f=e.target,s=f.s.value.trim(),a=num(f.a.value);
   if(!s||!a){toast('Harcama adı ve tutar gerekli');return}
-  if(editId){const t=M().tx.find(x=>x.id===editId);if(t){Object.assign(t,{d:f.d.value,s,c:f.c.value,p:f.p.value,a:r2(a)});dirty(cur)}resetForm();sheet(false);render();toast('Güncellendi');return}
+  if(editId){const t=M().tx.find(x=>x.id===editId);if(!t){resetForm();sheet(false);render();return}
+    const k=cur,sib=siblings(k,t),nv={d:f.d.value,s,c:f.c.value,p:f.p.value,a:r2(a)},n=+(t.i.split('/')[0]||0);
+    (async()=>{let all=false;
+      if(sib.length&&(nv.s!==t.s||nv.c!==t.c||nv.p!==t.p||nv.a!==t.a||nv.d!==t.d)){const q=await ask(`“${t.s}” ${t.i} taksit. Değişiklik diğer ${sib.length} taksite de uygulansın mı?`,['Sadece bu ay',`Bütün taksitler (${sib.length+1})`]);if(q<0)return;all=q===1}
+      Object.assign(t,nv);dirty(k);
+      if(all)for(const o of sib){Object.assign(o.x,{s:nv.s,c:nv.c,p:nv.p,a:nv.a,d:nv.d?addM(nv.d,o.j-n):o.x.d});dirty(o.k)}
+      resetForm();sheet(false);render();toast(all?`${sib.length+1} taksit güncellendi`:'Güncellendi')})();return}
   const n=f.n.value.trim();let from=1,to=1;const mm=n.match(/^(\d+)\s*\/\s*(\d+)$/);
   if(mm){from=+mm[1];to=+mm[2]}else if(/^\d+$/.test(n)){to=+n}
   if(to>48||from<1||from>to){toast('Taksit 1–48 arasında olmalı (örn. 6 veya 3/9)');return}
@@ -435,7 +454,10 @@ document.addEventListener('click',e=>{
   if(d.ed){const t=M().tx.find(x=>x.id===d.ed);if(!t)return;const f=$('#f');editId=t.id;f.d.value=t.d;f.s.value=t.s;f.a.value=fmt(t.a);f.n.value=t.i;f.n.disabled=true;
     if(!S.set.cards.includes(t.c))S.set.cards.push(t.c);if(!S.set.people.some(p=>p.n===t.p))S.set.people.push({n:t.p,ev:false});
     render();f.c.value=t.c;f.p.value=t.p;$('#sb').textContent='Güncelle';$('#fT').textContent='Harcamayı değiştir';sheet(true);f.s.focus({preventScroll:true});return}
-  if(d.del){const m=M(),i=m.tx.findIndex(x=>x.id===d.del);if(i<0)return;const [t]=m.tx.splice(i,1),k=cur;dirty(k);render();toast('Silindi: '+t.s,()=>{M(k).tx.splice(i,0,t);dirty(k);render()});return}
+  if(d.del){(async()=>{const m=M(),t=m.tx.find(x=>x.id===d.del);if(!t)return;const k=cur,sib=siblings(k,t);let all=false;
+    if(sib.length){const a=await ask(`“${t.s}” ${t.i} taksit. Diğer ${sib.length} taksit de silinsin mi?`,['Sadece bu ay',`Bütün taksitler (${sib.length+1})`]);if(a<0)return;all=a===1}
+    const gone=[{k,x:t},...(all?sib:[])].map(({k,x})=>{const L=M(k).tx,i=L.indexOf(x);L.splice(i,1);dirty(k);return{k,x,i}});render();
+    toast(all?`${gone.length} taksit silindi: ${t.s}`:'Silindi: '+t.s,()=>{for(const g of gone.reverse()){M(g.k).tx.splice(g.i,0,g.x);dirty(g.k)}render()})})();return}
   if(d.add){M()[d.add].push(d.add==='fix'?{n:'',a:0,ok:false}:{n:'',a:0});dirty(cur);render();const ins=document.querySelectorAll(`[data-l="${d.add}"][data-f="n"]`);ins[ins.length-1]?.focus();return}
   if(d.rm){const arr=M()[d.rm],i=+d.i,[x]=arr.splice(i,1),k=cur,l=d.rm;dirty(k);render();toast('Silindi: '+(x.n||'satır'),()=>{M(k)[l].splice(i,0,x);dirty(k);render()});return}
   if(d.tpl){let src=null;for(let i=1;i<=24;i++){const p=S.m[shift(cur,-i)];if(p&&p[d.tpl].length){src=p[d.tpl];break}}
@@ -505,8 +527,14 @@ $('#imp').onchange=async e=>{
   let j;try{j=JSON.parse(await file.text())}catch(err){$('#impq').textContent='Dosya okunamadı: geçerli bir yedek değil.';return}
   if(!j||typeof j.m!=='object'){$('#impq').textContent='Bu dosyada bütçe verisi yok.';return}
   const keys=Object.keys(j.m).filter(k=>/^\d{4}-\d{2}$/.test(k));
-  $('#impq').innerHTML=`${keys.length} ay bulundu. Aynı aylar üzerine yazılacak. <button id="impok" class="pri" style="margin-top:6px">Yükle</button>`;
-  $('#impok').onclick=()=>{S.set=normSet(j.set);dirty('ayar');for(const k of keys){S.m[k]=normM(j.m[k]);dirty(k)}$('#impq').textContent='Yedek yüklendi.';render()};
+  $('#impq').innerHTML=`${keys.length} ay bulundu (${esc(keys[0]||'')} – ${esc(keys[keys.length-1]||'')}). Bu aylar yedektekiyle değiştirilir; ayarların korunur. <button id="impok" class="pri" style="margin-top:6px">Yükle</button>`;
+  $('#impok').onclick=()=>{const ns=normSet(j.set),cs=S.set;
+    // Ayarları birleştir: mevcut kişi/kart/ayarlar korunur, yedekte olup burada olmayanlar eklenir
+    for(const p of ns.people)if(!cs.people.some(x=>x.n===p.n))cs.people.push(p);
+    for(const c of ns.cards)if(!cs.cards.includes(c))cs.cards.push(c);
+    for(const [y,o] of Object.entries(ns.yt)){const t=cs.yt[y]||(cs.yt[y]={});for(const r of YR){const a=t[r.k]||(t[r.k]=Array(12).fill(0));o[r.k].forEach((v,i)=>{if(!a[i]&&v)a[i]=v})}}
+    if(!cs.emin.length&&ns.emin.length)cs.emin=ns.emin;if(!cs.cut&&ns.cut)cs.cut=ns.cut;
+    dirty('ayar');for(const k of keys){S.m[k]=normM(j.m[k]);dirty(k)}$('#impq').textContent='Yedek yüklendi.';render()};
 };
 
 /* ---------- altın fiyatı ---------- */
