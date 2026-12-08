@@ -323,15 +323,25 @@ function render(){
   $('#cut').value=S.set.cut||'';
   // çipler
   const names=[...new Set(m.tx.map(t=>t.p))];
-  if(fp&&!names.includes(fp))fp='';
-  $('#chips').innerHTML=names.length?`<button class="chip${fp?'':' on'}" data-fp="">Tümü</button>`+names.map(n=>`<button class="chip${c.ev.has(n)?'':' o'}${fp===n?' on':''}" data-fp="${esc(n)}">${esc(n)}</button>`).join(''):'';
+  const hasT=m.tx.some(t=>t.i);
+  if(fp&&fp!=='\u0001'&&!names.includes(fp))fp='';if(fp==='\u0001'&&!hasT)fp='';
+  $('#chips').innerHTML=names.length?`<button class="chip${fp?'':' on'}" data-fp="">Tümü</button>`+names.map(n=>`<button class="chip${c.ev.has(n)?'':' o'}${fp===n?' on':''}" data-fp="${esc(n)}">${esc(n)}</button>`).join('')+(hasT?`<button class="chip${fp==='\u0001'?' on':''}" data-fp="\u0001" style="margin-left:auto">Taksitler</button>`:''):'';
   // tablo
   const ql=q.toLocaleLowerCase('tr');
+  if(fp==='\u0001'){
+    const T=m.tx.filter(t=>t.i&&(!ql||(t.s+' '+t.p).toLocaleLowerCase('tr').includes(ql))).map(t=>{const[n,N]=t.i.split('/').map(Number);return{...t,n,N,kal:Math.max(0,(N||0)-(n||0))}}).sort((a,b)=>b.kal-a.kal||a.s.localeCompare(b.s,'tr'));
+    const ay=T.reduce((s,t)=>s+t.a,0),kalT=T.reduce((s,t)=>s+t.a*t.kal,0);
+    $('#txw').innerHTML=`<table class="stack"><thead><tr><th>Harcama</th><th>Kişi</th><th>Taksit</th><th class="n">Aylık</th><th class="n">Kalan ay</th><th class="n">Kalan borç</th></tr></thead><tbody>${
+      T.map(t=>`<tr class="${c.ev.has(t.p)?'':'o'}"><td>${esc(t.s)}</td><td>${esc(t.p)}</td><td>${esc(t.i)}</td><td class="n">${tl(t.a)}</td><td class="n">${t.kal?t.kal+' ay':'son taksit'}</td><td class="n">${tl(t.a*t.kal)}</td></tr>`).join('')
+    }</tbody><tfoot><tr><td colspan="3">${T.length} taksit</td><td class="n">${tl(ay)}</td><td></td><td class="n">${tl(kalT)}</td></tr></tfoot></table>
+    <p class="note">Kalan borç: bu aydan sonraki taksitlerin toplamı (bu ayınki hariç).</p>`;
+  }else{
   const rows=m.tx.filter(t=>(!fp||t.p===fp)&&(!ql||(t.s+' '+t.c+' '+t.p).toLocaleLowerCase('tr').includes(ql))).sort((a,b)=>(a.d||'9').localeCompare(b.d||'9'));
   $('#txw').innerHTML=m.tx.length?`<table class="stack"><thead><tr><th>Tarih</th><th>Harcama</th><th>Kart</th><th>Kişi</th><th class="n">Tutar</th><th></th></tr></thead><tbody>${
     rows.map(t=>`<tr class="${c.ev.has(t.p)?'':'o'}${t.id===editId?' ed':''}"><td class="d">${esc(dshow(t.d))}</td><td>${esc(t.s)}${t.i?`<span class="tag">${esc(t.i)}</span>`:''}</td><td>${esc(t.c)}</td><td>${esc(t.p)}</td><td class="n">${tl(t.a)}</td><td class="act"><button class="x" data-ed="${esc(t.id)}" aria-label="Düzenle" title="Düzenle">✎</button><button class="x" data-del="${esc(t.id)}" aria-label="Sil" title="Sil">✕</button></td></tr>`).join('')
   }</tbody><tfoot><tr><td colspan="4">${fp||q?'Filtrelenen':'Toplam'} · ${rows.length} işlem</td><td class="n">${tl(rows.reduce((s,t)=>s+t.a,0))}</td><td></td></tr></tfoot></table>`
   :`<div class="empty">${esc(mlabel(cur))} için henüz harcama yok. “+ Harcama ekle” ile başla.</div>`;
+  }
   // gelecek
   const autoRows=Object.entries(c.byP).filter(([n,v])=>!c.ev.has(n)&&v);
   $('#inc').innerHTML=m.inc.map((x,i)=>`<div class="li"><input class="live" data-l="inc" data-i="${i}" data-f="n" value="${esc(x.n)}" aria-label="Gelir adı"><input class="live amt" data-l="inc" data-i="${i}" data-f="a" value="${fmt(x.a)}" inputmode="decimal" aria-label="Tutar"><button class="x" data-rm="inc" data-i="${i}" aria-label="Sil">✕</button></div>`).join('')
