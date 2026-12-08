@@ -104,6 +104,8 @@ summary{cursor:pointer;font-weight:800;font-stretch:112%;font-size:20px;min-heig
 .tabs{display:flex;gap:4px;overflow-x:auto;border-bottom:2px solid var(--ink);scrollbar-width:none}
 .tab:first-child{padding-left:0}.tab{flex:none;border:0;border-bottom:4px solid transparent;background:none;white-space:nowrap;padding:0 12px;color:var(--mut)}
 .tab.on{border-bottom-color:var(--ink);color:var(--ink)}
+.yt{min-width:980px;font-size:14px}.yt td,.yt th{padding:3px}.yt input{min-height:36px;padding:4px 6px;font-size:14px}.yt th:first-child{width:6.5em}
+.gold{display:grid;gap:2px}.gold b{font-size:24px;font-stretch:112%;font-weight:800}.gold span{font-size:13px;color:var(--mut)}
 .split2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px 48px;align-items:start}
 @media(max-width:780px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.split2{grid-template-columns:minmax(0,1fr)}}
 [hidden]{display:none!important}
@@ -179,7 +181,7 @@ summary{cursor:pointer;font-weight:800;font-stretch:112%;font-size:20px;min-heig
 </div></section>
 
 <section class="band pane" data-pane="g" hidden><div class="wrap">
-  <label class="lbl" style="display:grid;gap:2px;max-width:14em;margin-bottom:20px">Ekstre son ödeme günü<input type="date" id="due"></label>
+  <div style="display:flex;flex-wrap:wrap;gap:16px 40px;align-items:end;margin-bottom:20px"><label class="lbl" style="display:grid;gap:2px;width:14em">Ekstre son ödeme günü<input type="date" id="due"></label><div id="gold" class="gold"></div></div>
   <div class="split2">
     <section><h2>Gelecek</h2><div class="lst inc" id="inc"></div></section>
     <section><h2>Gidecek</h2><div class="lst" id="fix"></div></section>
@@ -196,6 +198,7 @@ summary{cursor:pointer;font-weight:800;font-stretch:112%;font-size:20px;min-heig
 <section class="band pane" data-pane="a" hidden><div class="wrap" id="set">
   <div class="who" style="margin-bottom:18px"><span id="who"></span><button id="out" style="min-height:36px">Çıkış</button></div>
   <label class="lbl" style="display:grid;gap:2px;max-width:22em;margin-bottom:24px">Kart kesim günü (ayın kaçı)<input type="number" id="cut" min="1" max="31" inputmode="numeric" placeholder="Örn. 14"><span class="note">Bu güne kadar (dahil) önceki ayın ekstresi gösterilir. Boş bırakırsan takvim ayı kullanılır.</span></label>
+  <div style="margin-bottom:28px"><h2>Yıllık tablo</h2><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:-4px 0 8px"><select id="sy" style="width:auto"></select><span class="note">Maaş, aidat ve Eminevim tutarlarını buradan gir; o ayın gelir ve gider listesine kendiliğinden yazılır. Bir aya yazdığın tutar, boş olan sonraki aylara da geçer.</span></div><div class="scroll"><table class="yt" id="sal"></table></div><div id="salq" class="note"></div></div>
   <div style="max-width:560px;margin-bottom:28px"><h2>Eşinle paylaş</h2><div id="share"></div></div>
   <div class="cols">
     <div><h2>Kişiler</h2><p class="note">“Ev” işaretli olanlar evin harcaması sayılır; diğerleri sana borçlanır.</p><div id="pp"></div>
@@ -231,15 +234,17 @@ const dshow=d=>{if(!d)return'';const[y,m,dd]=d.split('-').map(Number);return dd+
 const addM=(d,i)=>{if(!d)return'';const[y,m,dd]=d.split('-').map(Number);const k=shift(y+'-'+pad(m),i);const[ky,km]=k.split('-').map(Number);const last=new Date(ky,km,0).getDate();return k+'-'+pad(Math.min(dd,last))};
 const rid=()=>Math.random().toString(36).slice(2,10);
 const clone=o=>JSON.parse(JSON.stringify(o));
+// Ayarlardaki yıllık tablo satırları: her ayın gelir/gider listesine kendiliğinden yazılır
+const YR=[{k:'maas',n:'Maaş',l:'inc',re:/maa[şs]/i},{k:'aidat',n:'Aidat',l:'fix',re:/aidat/i},{k:'emin',n:'Eminevim',l:'fix',re:/emin ?evim/i}];
 const DEF={cards:['Kredi kartı','Sanal kart'],
   people:[{n:'Ben',ev:true},{n:'Eşim',ev:true}],
-  inc:[{n:'Maaş',a:0}],
+  inc:[{n:'Ek gelir',a:0}],
   fix:[{n:'Kira / aidat',a:0},{n:'Elektrik',a:0},{n:'Su',a:0},{n:'Doğalgaz',a:0},{n:'İnternet',a:0},{n:'Telefon',a:0}]};
 const normM=m=>({tx:Array.isArray(m?.tx)?m.tx.map(t=>({id:String(t.id||rid()),d:String(t.d||''),s:String(t.s||''),c:String(t.c||''),p:String(t.p||''),a:r2(t.a),i:String(t.i||'')})):[],
-  inc:Array.isArray(m?.inc)?m.inc.map(x=>({n:String(x.n||''),a:r2(x.a)})):[],
-  fix:Array.isArray(m?.fix)?m.fix.map(x=>({n:String(x.n||''),a:r2(x.a),ok:!!x.ok})):[],
+  inc:Array.isArray(m?.inc)?m.inc.map(x=>({n:String(x.n||''),a:r2(x.a),...(x.src?{src:String(x.src)}:{})})):[],
+  fix:Array.isArray(m?.fix)?m.fix.map(x=>({n:String(x.n||''),a:r2(x.a),ok:!!x.ok,...(x.src?{src:String(x.src)}:{})})):[],
   pay:(m&&typeof m.pay==='object'&&m.pay)?Object.fromEntries(Object.entries(m.pay).map(([k,v])=>[k,r2(v)])):{},due:String(m?.due||'')});
-const normSet=s=>({cards:Array.isArray(s?.cards)&&s.cards.length?s.cards.map(String):clone(DEF.cards),people:Array.isArray(s?.people)&&s.people.length?s.people.map(p=>({n:String(p.n),ev:!!p.ev})):clone(DEF.people),cut:Math.min(31,Math.max(0,parseInt(s?.cut)||0)),members:Array.isArray(s?.members)?s.members.map(x=>String(x).toLowerCase()):[],ownerEmail:String(s?.ownerEmail||'')});
+const normSet=s=>({cards:Array.isArray(s?.cards)&&s.cards.length?s.cards.map(String):clone(DEF.cards),people:Array.isArray(s?.people)&&s.people.length?s.people.map(p=>({n:String(p.n),ev:!!p.ev})):clone(DEF.people),cut:Math.min(31,Math.max(0,parseInt(s?.cut)||0)),members:Array.isArray(s?.members)?s.members.map(x=>String(x).toLowerCase()):[],ownerEmail:String(s?.ownerEmail||''),yt:(s&&typeof s.yt==='object'&&s.yt)?Object.fromEntries(Object.entries(s.yt).filter(([y])=>/^\d{4}$/.test(y)).map(([y,o])=>[y,Object.fromEntries(YR.map(r=>[r.k,Array.from({length:12},(_,i)=>r2(o?.[r.k]?.[i]||0))]))])):{}});
 // Kesim gününe göre içinde bulunulan ekstre ayı: kesim günü dahil önceki ay sayılır
 const curMonth=()=>{const d=new Date(),ym=d.getFullYear()+'-'+pad(d.getMonth()+1),c=S?.set?.cut||0;return c&&d.getDate()<=c?shift(ym,-1):ym};
 
@@ -247,6 +252,7 @@ let S={set:normSet(null),m:{}};
 let cur=today().slice(0,7);
 let autoCur=true;
 const hm=location.hash.match(/^#ay-(\d{4}-\d{2})$/);if(hm){cur=hm[1];autoCur=false}
+let sy=String(new Date().getFullYear()),gold={p:0,t:'',src:''};
 let fb=null,uid='',root='',me='',unsubs=[],editId=null,fp='',q='',needR=false,undo=null;
 const LS='evbutce.v1';
 const M=(k=cur)=>S.m[k]||(S.m[k]=normM(null));
@@ -328,7 +334,7 @@ function render(){
     +`<div class="tot"><span>Gelecek toplam</span><span>${tl(c.gelen)}</span></div>
      <div class="sub"><button data-add="inc">+ Gelir ekle</button>${m.inc.length?'':'<button data-tpl="inc">Önceki aydan getir</button>'}</div>`;
   // gidecek
-  $('#fix').innerHTML=m.fix.map((x,i)=>`<div class="li"><input type="checkbox" class="chk" data-ok="${i}" ${x.ok?'checked':''} aria-label="Ödendi"><input class="live" data-l="fix" data-i="${i}" data-f="n" value="${esc(x.n)}" aria-label="Gider adı"><input class="live amt" data-l="fix" data-i="${i}" data-f="a" value="${fmt(x.a)}" inputmode="decimal" aria-label="Tutar"><button class="x" data-rm="fix" data-i="${i}" aria-label="Sil">✕</button></div>`).join('')
+  $('#fix').innerHTML=m.fix.map((x,i)=>`<div class="li"><input type="checkbox" class="chk" data-ok="${i}" ${x.ok?'checked':''} aria-label="Ödendi"><input class="live" data-l="fix" data-i="${i}" data-f="n" value="${esc(x.n)}" aria-label="Gider adı"><input class="live amt" data-l="fix" data-i="${i}" data-f="a" value="${fmt(x.a)}" inputmode="decimal" aria-label="Tutar"><button class="x" data-rm="fix" data-i="${i}" aria-label="Sil">✕</button></div>${gold.p&&/alt[ıi]n/i.test(x.n)&&x.a?`<div class="note" style="margin:-2px 0 6px 34px">≈ ${(x.a/gold.p).toLocaleString('tr-TR',{maximumFractionDigits:2})} gram (gram ${tl(gold.p)})</div>`:''}`).join('')
     +`<div class="tot"><span>Gidecek toplam</span><span>${tl(c.fixT)}</span></div>
      <div class="sub"><button data-add="fix">+ Gider ekle</button>${m.fix.length?'':'<button data-tpl="fix">Önceki aydan getir</button>'}</div>`;
   // kişi hesapları
@@ -343,6 +349,13 @@ function render(){
   $('#tl').innerHTML=cs.map((x,i)=>`<span>${TRS[i]}<b>${x.tot?Math.round(x.tot/1000).toLocaleString('tr-TR')+' b':''}</b></span>`).join('');
   // ayarlar
   $('#pp').innerHTML=S.set.people.map((p,i)=>`<div class="pl"><span style="color:${p.ev?'inherit':'var(--red)'}">${esc(p.n)}</span><label><input type="checkbox" class="chk" data-pev="${i}" ${p.ev?'checked':''}>Ev</label><button class="x" data-prm="${i}" aria-label="Kaldır">✕</button></div>`).join('');
+  const ys=[...new Set([sy,cur.slice(0,4),String(new Date().getFullYear()),...Object.keys(S.set.yt)])].sort();
+  $('#sy').innerHTML=ys.map(y=>`<option${y===sy?' selected':''}>${y}</option>`).join('');
+  const yv=S.set.yt[sy]||{};
+  if(document.activeElement?.dataset?.yc===undefined)$('#sal').innerHTML=`<thead><tr><th></th>${TRS.map(n=>`<th class="n">${n}</th>`).join('')}</tr></thead><tbody>${YR.map(r=>`<tr><th>${r.n}</th>${TRM.map((_,i)=>`<td><input class="live amt" data-yr="${r.k}" data-yc="${i}" value="${yv[r.k]?.[i]?fmt(yv[r.k][i]):''}" inputmode="decimal" placeholder="0" aria-label="${r.n} ${TRM[i]}"></td>`).join('')}</tr>`).join('')}</tbody>`;
+  const hasOld=Object.keys(S.m).some(k=>k.startsWith(sy)&&YR.some(r=>S.m[k][r.l].some(x=>!x.src&&r.re.test(x.n))));
+  $('#salq').innerHTML=hasOld?`${sy} aylarında elle yazılmış maaş / aidat / Eminevim satırları var. <button type="button" id="salimp" style="margin-top:6px;min-height:36px">Tabloya aktar</button>`:'';
+  renderGold();
   const own=!fb||root===uid;
   $('#share').innerHTML=own?`<p class="note" style="margin-top:-6px">Eklediğin kişi kendi hesabıyla girince bu bütçeyi görür ve düzenler. Google ile girdiği e-postayı yaz.</p>
     ${S.set.members.map((m,i)=>`<div class="pl" style="grid-template-columns:minmax(0,1fr) auto"><span>${esc(m)}</span><button class="x" data-mrm="${i}" aria-label="Paylaşımı kaldır">✕</button></div>`).join('')}
@@ -402,6 +415,17 @@ document.addEventListener('click',e=>{
   if(d.prm){const i=+d.prm,[p]=S.set.people.splice(i,1);dirty('ayar');render();toast('Kaldırıldı: '+p.n,()=>{S.set.people.splice(i,0,p);dirty('ayar');render()});return}
   if(d.crm){const i=+d.crm,[k]=S.set.cards.splice(i,1);dirty('ayar');render();toast('Kaldırıldı: '+k,()=>{S.set.cards.splice(i,0,k);dirty('ayar');render()});return}
 });
+// Tablodaki bir hücreyi o ayın listesine yazar (aynı kaynaklı satırı günceller; yoksa elle yazılmış benzer satırı sahiplenir)
+function syncYT(y,r,i){const k=y+'-'+pad(i+1),v=S.set.yt[y]?.[r.k]?.[i]||0;if(!v&&!S.m[k])return;const m=M(k),L=m[r.l];
+  let j=L.findIndex(x=>x.src===r.k);if(j<0&&v)j=L.findIndex(x=>!x.src&&r.re.test(x.n));
+  if(v){if(j>=0){L[j].a=v;L[j].src=r.k}else L.push(r.l==='fix'?{n:r.n,a:v,ok:false,src:r.k}:{n:r.n,a:v,src:r.k})}else if(j>=0&&L[j].src===r.k)L.splice(j,1);
+  dirty(k)}
+document.addEventListener('click',e=>{if(e.target.id!=='salimp')return;
+  const o=S.set.yt[sy]||(S.set.yt[sy]={});let n=0;
+  for(const k of Object.keys(S.m).filter(k=>k.startsWith(sy))){const m=S.m[k],i=+k.slice(5)-1;
+    for(const r of YR){const L=m[r.l],mx=L.filter(x=>!x.src&&r.re.test(x.n));if(!mx.length)continue;
+      const arr=o[r.k]||(o[r.k]=Array(12).fill(0));arr[i]=r2(mx.reduce((s,x)=>s+x.a,0));mx[0].src=r.k;mx[0].a=arr[i];m[r.l]=L.filter(x=>x===mx[0]||!mx.includes(x));dirty(k);n++}}
+  dirty('ayar');render();toast(n+' satır tabloya aktarıldı')});
 document.addEventListener('submit',e=>{if(e.target.id!=='fm')return;e.preventDefault();
   const m=e.target.e.value.trim().toLowerCase();if(!m)return;if(m===me){toast('Kendi e-postanı eklemene gerek yok');return}
   if(S.set.members.includes(m)){toast('Bu adres zaten ekli');return}
@@ -412,6 +436,11 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-mrm],#slin
   const i=+b.dataset.mrm,[m]=S.set.members.splice(i,1);dirty('ayar');render();toast('Paylaşım kaldırıldı: '+m)});
 document.addEventListener('change',e=>{
   const t=e.target,d=t.dataset;
+  if(t.id==='sy'){sy=t.value;render();return}
+  if(d.yc!==undefined){const r=YR.find(x=>x.k===d.yr),i=+d.yc,v=num(t.value),o=S.set.yt[sy]||(S.set.yt[sy]={}),arr=o[r.k]||(o[r.k]=Array(12).fill(0));
+    arr[i]=v;syncYT(sy,r,i);for(let j=i+1;j<12&&!arr[j];j++){arr[j]=v;syncYT(sy,r,j)}
+    dirty('ayar');needR=true;for(const x of document.querySelectorAll(`[data-yr="${r.k}"]`))x.value=arr[+x.dataset.yc]?fmt(arr[+x.dataset.yc]):'';return}
+  if(t.id==='goldm'){gold={p:num(t.value),t:'elle',src:'elle'};try{localStorage.setItem('evbutce.gold',JSON.stringify(gold))}catch(e){}render();return}
   if(d.l){const x=M()[d.l][+d.i];if(!x)return;x[d.f]=d.f==='a'?num(t.value):t.value.trim();dirty(cur);needR=true;return}
   if(d.ok!==undefined){const x=M().fix[+d.ok];if(x){x.ok=t.checked;dirty(cur);render()}return}
   if(d.pay!==undefined){const m=M(),v=num(t.value);if(v)m.pay[d.pay]=v;else delete m.pay[d.pay];dirty(cur);needR=true;return}
@@ -440,6 +469,23 @@ $('#imp').onchange=async e=>{
   $('#impq').innerHTML=`${keys.length} ay bulundu. Aynı aylar üzerine yazılacak. <button id="impok" class="pri" style="margin-top:6px">Yükle</button>`;
   $('#impok').onclick=()=>{S.set=normSet(j.set);dirty('ayar');for(const k of keys){S.m[k]=normM(j.m[k]);dirty(k)}$('#impq').textContent='Yedek yüklendi.';render()};
 };
+
+/* ---------- altın fiyatı ---------- */
+function renderGold(){const g=$('#gold');if(!g)return;
+  g.innerHTML=gold.p?`<span>Gram altın${gold.src==='elle'?' (elle girildi)':' · satış'}</span><b>${tl(gold.p)}</b><span>${esc(gold.t)} · <button type="button" class="ghost" id="goldr" style="min-height:28px;padding:0 4px;font-size:13px">yenile</button></span>`
+    :`<span>Gram altın fiyatı alınamadı. Elle yaz:</span><input id="goldm" class="amt" inputmode="decimal" placeholder="Örn. 5.800,00" style="max-width:10em">`}
+async function loadGold(){
+  const pick=j=>{const v4=j?.GRA,v3=j?.['gram-altin'];
+    const p=v4?(typeof v4.Selling==='number'?v4.Selling:num(v4.Selling)):v3?num(v3['Satış']??v3.Satis??v3.satis):0;
+    return p>0?{p:r2(p),t:String(j.Update_Date||j.update_date||'').trim()||new Date().toLocaleString('tr-TR'),src:'truncgil'}:null};
+  for(const u of ['https://finans.truncgil.com/v4/today.json','https://finans.truncgil.com/today.json']){
+    try{const r=await fetch(u,{cache:'no-store'});if(!r.ok)continue;const g=pick(await r.json());if(g){gold=g;try{localStorage.setItem('evbutce.gold',JSON.stringify(g))}catch(e){}renderGold();return}}catch(e){}
+  }
+  renderGold();
+}
+try{const g=JSON.parse(localStorage.getItem('evbutce.gold')||'null');if(g&&g.p>0)gold=g}catch(e){}
+document.addEventListener('click',e=>{if(e.target.id==='goldr')loadGold()});
+loadGold();setInterval(loadGold,30*60*1000);
 
 /* ---------- başlat ---------- */
 // FIREBASE AYARLARI (gizli değildir; erişimi giriş + Firestore kuralları korur)
