@@ -195,6 +195,7 @@ summary{cursor:pointer;font-weight:800;font-stretch:112%;font-size:20px;min-heig
 
 <section class="band pane" data-pane="a" hidden><div class="wrap" id="set">
   <div class="who" style="margin-bottom:18px"><span id="who"></span><button id="out" style="min-height:36px">Çıkış</button></div>
+  <label class="lbl" style="display:grid;gap:2px;max-width:22em;margin-bottom:24px">Kart kesim günü (ayın kaçı)<input type="number" id="cut" min="1" max="31" inputmode="numeric" placeholder="Örn. 14"><span class="note">Bu güne kadar (dahil) önceki ayın ekstresi gösterilir. Boş bırakırsan takvim ayı kullanılır.</span></label>
   <div class="cols">
     <div><h2>Kişiler</h2><p class="note">“Ev” işaretli olanlar evin harcaması sayılır; diğerleri sana borçlanır.</p><div id="pp"></div>
       <form class="inl" id="fp"><input name="n" placeholder="Yeni kişi"><button>Ekle</button></form></div>
@@ -237,11 +238,14 @@ const normM=m=>({tx:Array.isArray(m?.tx)?m.tx.map(t=>({id:String(t.id||rid()),d:
   inc:Array.isArray(m?.inc)?m.inc.map(x=>({n:String(x.n||''),a:r2(x.a)})):[],
   fix:Array.isArray(m?.fix)?m.fix.map(x=>({n:String(x.n||''),a:r2(x.a),ok:!!x.ok})):[],
   pay:(m&&typeof m.pay==='object'&&m.pay)?Object.fromEntries(Object.entries(m.pay).map(([k,v])=>[k,r2(v)])):{},due:String(m?.due||'')});
-const normSet=s=>({cards:Array.isArray(s?.cards)&&s.cards.length?s.cards.map(String):clone(DEF.cards),people:Array.isArray(s?.people)&&s.people.length?s.people.map(p=>({n:String(p.n),ev:!!p.ev})):clone(DEF.people)});
+const normSet=s=>({cards:Array.isArray(s?.cards)&&s.cards.length?s.cards.map(String):clone(DEF.cards),people:Array.isArray(s?.people)&&s.people.length?s.people.map(p=>({n:String(p.n),ev:!!p.ev})):clone(DEF.people),cut:Math.min(31,Math.max(0,parseInt(s?.cut)||0))});
+// Kesim gününe göre içinde bulunulan ekstre ayı: kesim günü dahil önceki ay sayılır
+const curMonth=()=>{const d=new Date(),ym=d.getFullYear()+'-'+pad(d.getMonth()+1),c=S?.set?.cut||0;return c&&d.getDate()<=c?shift(ym,-1):ym};
 
 let S={set:normSet(null),m:{}};
 let cur=today().slice(0,7);
-const hm=location.hash.match(/^#ay-(\d{4}-\d{2})$/);if(hm)cur=hm[1];
+let autoCur=true;
+const hm=location.hash.match(/^#ay-(\d{4}-\d{2})$/);if(hm){cur=hm[1];autoCur=false}
 let fb=null,uid='',unsubs=[],editId=null,fp='',q='',needR=false,undo=null;
 const LS='evbutce.v1';
 const M=(k=cur)=>S.m[k]||(S.m[k]=normM(null));
@@ -289,6 +293,7 @@ function bars(obj,ev,colorOthers){
 }
 function render(){
   needR=false;
+  if(autoCur)cur=curMonth();
   const c=calc(cur),m=c.m;
   $('#ml').textContent=mlabel(cur);
   $('#due').value=m.due||'';
@@ -302,7 +307,8 @@ function render(){
   const f=$('#f');const pc=f.c.value,pp=f.p.value;
   f.c.innerHTML=opts(S.set.cards,pc||S.set.cards[0]);
   f.p.innerHTML=opts(S.set.people.map(p=>p.n),pp||S.set.people[0]?.n);
-  if(!f.d.value)f.d.value=cur===today().slice(0,7)?today():cur+'-01';
+  if(!f.d.value)f.d.value=cur===curMonth()?today():cur+'-01';
+  $('#cut').value=S.set.cut||'';
   // çipler
   const names=[...new Set(m.tx.map(t=>t.p))];
   if(fp&&!names.includes(fp))fp='';
@@ -347,11 +353,12 @@ function toast(msg,und){$('#tm').textContent=msg;$('#tu').hidden=!und;undo=und||
 $('#tu').onclick=()=>{if(undo){undo();undo=null}$('#toast').classList.remove('on')};
 
 /* ---------- olaylar ---------- */
-function go(k){cur=k;editId=null;resetForm();history.replaceState(null,'','#ay-'+k);render()}
+function go(k,auto){autoCur=!!auto;cur=k;editId=null;resetForm();history.replaceState(null,'',auto?location.pathname+location.search:'#ay-'+k);render()}
 $('#prev').onclick=()=>go(shift(cur,-1));
 $('#next').onclick=()=>go(shift(cur,1));
-$('#tdy').onclick=()=>go(today().slice(0,7));
-addEventListener('hashchange',()=>{const h=location.hash.match(/^#ay-(\d{4}-\d{2})$/);if(h&&h[1]!==cur){cur=h[1];render()}});
+$('#tdy').onclick=()=>go(curMonth(),true);
+$('#cut').onchange=e=>{S.set.cut=Math.min(31,Math.max(0,parseInt(e.target.value)||0));dirty('ayar');go(curMonth(),true);toast(S.set.cut?'Kesim günü '+S.set.cut+': '+mlabel(curMonth())+' ekstresi açıldı':'Takvim ayı kullanılıyor')};
+addEventListener('hashchange',()=>{const h=location.hash.match(/^#ay-(\d{4}-\d{2})$/);if(h&&h[1]!==cur){cur=h[1];autoCur=false;render()}});
 $('#due').onchange=e=>{M().due=e.target.value;dirty(cur);render()};
 $('#q').oninput=e=>{q=e.target.value.trim();render()};
 function resetForm(){const f=$('#f');f.s.value='';f.a.value='';f.n.value='';f.n.disabled=false;$('#sb').textContent='Ekle';editId=null}
