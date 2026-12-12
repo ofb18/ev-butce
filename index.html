@@ -142,6 +142,7 @@ summary{cursor:pointer;font-weight:800;font-stretch:112%;font-size:20px;min-heig
   </form>
   <div style="display:flex;gap:6px;flex-wrap:wrap"><button class="ghost" id="modeBtn" type="button">Hesabın yok mu? Hesap oluştur</button><button class="ghost" id="forgot" type="button">Şifremi unuttum</button></div>
   <p class="err" id="lErr"></p>
+  <button class="inst" type="button" hidden>📲 Önce telefona yükle</button>
   <p class="note"><a href="gizlilik.html" style="color:inherit">Gizlilik</a></p>
 </div></section>
 <div id="app" hidden>
@@ -153,6 +154,7 @@ summary{cursor:pointer;font-weight:800;font-stretch:112%;font-size:20px;min-heig
     <span class="m" id="ml"></span>
     <button class="ghost" id="next" aria-label="Sonraki ay">›</button>
     <button id="tdy">Bu ay</button>
+    <button class="pri inst" hidden>📲 Telefona yükle</button>
   </div>
 </div>
 <div class="wrap"><div class="tiles" id="hero"></div></div></header>
@@ -223,6 +225,7 @@ summary{cursor:pointer;font-weight:800;font-stretch:112%;font-size:20px;min-heig
   </div>
 </div></section>
 </div>
+<dialog id="instd" style="border:2px solid var(--ink);background:var(--bg);color:var(--ink);padding:18px;max-width:min(440px,92vw)"><p style="margin:0 0 8px;font-weight:800">Telefona yükle</p><div id="insts"></div><div class="sub"><button type="button" class="pri" onclick="this.closest('dialog').close()">Tamam</button></div></dialog>
 <dialog id="ask" style="border:2px solid var(--ink);background:var(--bg);color:var(--ink);padding:18px;max-width:min(440px,92vw)"><p id="askm" style="margin:0 0 14px;font-weight:700"></p><div id="askb" class="sub"></div></dialog>
 <div id="toast" role="status"><span id="tm"></span><button id="tu" hidden>Geri al</button></div>
 
@@ -266,7 +269,7 @@ let cur=today().slice(0,7);
 let autoCur=true;
 const hm=location.hash.match(/^#ay-(\d{4}-\d{2})$/);if(hm){cur=hm[1];autoCur=false}
 let sy=String(new Date().getFullYear()),gold={p:0,t:'',src:''};
-let fb=null,uid='',root='',me='',unsubs=[],editId=null,fp='',q='',needR=false,undo=null;
+let fb=null,uid='',root='',me='',shareErr='',unsubs=[],editId=null,fp='',q='',needR=false,undo=null;
 const LS='evbutce.v1';
 const M=(k=cur)=>S.m[k]||(S.m[k]=normM(null));
 
@@ -387,7 +390,8 @@ function render(){
   $('#share').innerHTML=own?`<p class="note" style="margin-top:-6px">Eklediğin kişi kendi hesabıyla girince bu bütçeyi görür ve düzenler. Google ile girdiği e-postayı yaz.</p>
     ${S.set.members.map((m,i)=>`<div class="pl" style="grid-template-columns:minmax(0,1fr) auto"><span>${esc(m)}</span><button class="x" data-mrm="${i}" aria-label="Paylaşımı kaldır">✕</button></div>`).join('')}
     <form class="inl" id="fm"><input name="e" type="email" placeholder="esinin@gmail.com" required><button>Paylaş</button></form>
-    ${S.set.members.length?'<div class="sub"><button type="button" id="slink">Uygulama linkini gönder</button></div>':''}`
+    ${S.set.members.length?`<div class="sub"><a class="btn" style="display:inline-flex;align-items:center;text-decoration:none" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent('Ev bütçemizi birlikte takip edelim. Senin için eklediğim e-postayla giriş yap: '+location.origin+location.pathname)}">WhatsApp ile gönder</a><button type="button" id="slink">Linki kopyala</button></div>`:''}
+    ${shareErr==='permission-denied'?'<p class="err" style="margin-top:10px">Firebase kuralları güncel değil: eşin bu bütçeyi göremez. firestore-kurali.txt içindeki butce bloğunu Firebase konsolunda Rules bölümüne yapıştırıp Publish de.</p>':''}`
     :`<p>Bu bütçe <b>${esc(S.set.ownerEmail||'eşin')}</b> ile ortak. Yaptığın her değişikliği o da görür.</p>`;
   $('#wipe').hidden=!own;
   $('#cc').innerHTML=S.set.cards.map((k,i)=>`<div class="pl" style="grid-template-columns:minmax(0,1fr) auto"><span>${esc(k)}</span><button class="x" data-crm="${i}" aria-label="Kaldır">✕</button></div>`).join('');
@@ -492,8 +496,7 @@ document.addEventListener('submit',e=>{if(e.target.id!=='fm')return;e.preventDef
   if(S.set.members.includes(m)){toast('Bu adres zaten ekli');return}
   S.set.members.push(m);S.set.ownerEmail=me;dirty('ayar');render();toast(m+' eklendi. Şimdi linki gönder.')});
 document.addEventListener('click',e=>{const b=e.target.closest('[data-mrm],#slink');if(!b)return;
-  if(b.id==='slink'){const url=location.origin+location.pathname,txt='Ev bütçemizi birlikte takip edelim. Senin için eklediğim e-postayla giriş yap.';
-    if(navigator.share)navigator.share({title:'Ev Bütçesi',text:txt,url}).catch(()=>{});else navigator.clipboard?.writeText(url).then(()=>toast('Link kopyalandı: '+url),()=>toast(url));return}
+  if(b.id==='slink'){const url=location.origin+location.pathname;navigator.clipboard?.writeText(url).then(()=>toast('Link kopyalandı: '+url),()=>toast(url));return}
   const i=+b.dataset.mrm,[m]=S.set.members.splice(i,1);dirty('ayar');render();toast('Paylaşım kaldırıldı: '+m)});
 document.addEventListener('change',e=>{
   const t=e.target,d=t.dataset;
@@ -578,8 +581,8 @@ function onUser(u){
   const {fs,db}=fb;st('Veriler yükleniyor…');
   // Eşinin paylaştığı bütçe var mı? (members alanında bu e-posta geçen başka bir kayıt)
   (async()=>{let r=uid;
-    if(me)try{const qs=await fs.getDocs(fs.query(fs.collection(db,'butce'),fs.where('members','array-contains',me)));const d=qs.docs.find(x=>x.id!==uid);if(d)r=d.id}catch(e){console.warn('Paylaşım sorgusu:',e.code||e)}
-    if(uid!==u.uid)return;root=r;listen();
+    if(me)try{const qs=await fs.getDocs(fs.query(fs.collection(db,'butce'),fs.where('members','array-contains',me)));const d=qs.docs.find(x=>x.id!==uid);if(d)r=d.id;shareErr=''}catch(e){shareErr=e.code||'hata';console.warn('Paylaşım sorgusu:',e.code||e)}
+    if(uid!==u.uid)return;root=r;listen();render();
   })();
 }
 function listen(){
@@ -626,6 +629,19 @@ $('#wipe').onclick=()=>{$('#wipeq').innerHTML='Tüm aylar ve ayarlar kalıcı ol
   }catch(e){$('#wipeq').textContent='Silinemedi: '+(e.code||e.message)}}};
 
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+/* ---------- telefona yükle ---------- */
+{const standalone=matchMedia('(display-mode: standalone)').matches||navigator.standalone;let ev=null;
+  const showI=v=>{for(const b of document.querySelectorAll('.inst'))b.hidden=!v};
+  if(!standalone)showI(true);
+  addEventListener('beforeinstallprompt',e=>{e.preventDefault();ev=e;showI(true)});
+  addEventListener('appinstalled',()=>{ev=null;showI(false)});
+  for(const b of document.querySelectorAll('.inst'))b.onclick=async()=>{
+    if(ev){ev.prompt();const {outcome}=await ev.userChoice;ev=null;if(outcome==='accepted')showI(false);return}
+    const ua=navigator.userAgent,ios=/iPhone|iPad|iPod/.test(ua),inApp=/WhatsApp|FBAN|FBAV|Instagram|; wv\)/.test(ua);
+    const st=ios?['Bu sayfayı <b>Safari</b>\'de aç.','Alttaki <b>Paylaş ⬆️</b> düğmesine dokun.','<b>Ana Ekrana Ekle</b> → <b>Ekle</b>.']
+      :[...(inApp?['Sağ üstteki <b>⋮</b> menüsünden <b>Chrome\'da aç</b>\'ı seç.']:[]),'Chrome\'da sağ üstteki <b>⋮</b> menüsüne dokun.','<b>Uygulamayı yükle</b> ya da <b>Ana ekrana ekle</b> → <b>Yükle</b>.','Uygulama telefonda <b>Bütçe</b> adıyla görünür.'];
+    $('#insts').innerHTML='<ol style="margin:0;padding-left:1.2em">'+st.map(x=>'<li>'+x+'</li>').join('')+'</ol>';$('#instd').showModal()};
+}
 if(DEMO){
   $('#demo').hidden=false;$('#out').hidden=true;show(true);
   try{const j=JSON.parse(localStorage.getItem(LS)||'null');if(j&&j.m)S={set:normSet(j.set),m:Object.fromEntries(Object.entries(j.m).map(([k,v])=>[k,normM(v)]))}}catch(e){}
