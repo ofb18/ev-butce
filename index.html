@@ -106,6 +106,7 @@ summary{cursor:pointer;font-weight:800;font-stretch:112%;font-size:20px;min-heig
 .pr small{color:var(--mut);font-size:13px}.pr label{font-size:13px;color:var(--mut);display:flex;gap:8px;align-items:center;justify-content:flex-end}
 .tile span{font-size:13px;color:var(--mut)}.tile b{font-size:clamp(22px,3vw,34px);font-stretch:112%;font-weight:800;white-space:nowrap;line-height:1.1}
 .tile small{font-size:12px;color:var(--mut)}.tile.r{border-color:var(--red)}.tile.r b{color:var(--red)}.tile .neg{color:var(--red)}
+.gear{position:absolute;top:0;right:0;min-width:44px;padding:0;border:2px solid transparent;display:grid;place-items:center}.gear.on{background:var(--ink);color:var(--bg)}
 .tabs{display:flex;gap:4px;overflow-x:auto;border-bottom:2px solid var(--ink);scrollbar-width:none}
 .tab:first-child{padding-left:0}.tab{flex:none;border:0;border-bottom:4px solid transparent;background:none;white-space:nowrap;padding:0 12px;color:var(--mut)}
 .tab.on{border-bottom-color:var(--ink);color:var(--ink)}
@@ -147,14 +148,14 @@ summary{cursor:pointer;font-weight:800;font-stretch:112%;font-size:20px;min-heig
 </div></section>
 <div id="app" hidden>
 <div class="banner" id="demo" hidden>Deneme modu: Firebase bağlı değil, veriler sadece bu cihazda.</div>
-<header class="band top"><div class="wrap bar">
+<header class="band top"><div class="wrap bar" style="position:relative;padding-right:56px">
+  <button class="gear" id="gear" aria-label="Ayarlar" title="Ayarlar"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.6 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
   <div><h1>Ev Bütçesi</h1><div class="status" id="st">Yükleniyor…</div></div>
   <div class="nav">
     <button class="ghost" id="prev" aria-label="Önceki ay">‹</button>
     <span class="m" id="ml"></span>
     <button class="ghost" id="next" aria-label="Sonraki ay">›</button>
     <button id="tdy">Bu ay</button>
-    <button class="pri inst" hidden>📲 Telefona yükle</button>
   </div>
 </div>
 <div class="wrap"><div class="tiles" id="hero"></div></div></header>
@@ -164,7 +165,6 @@ summary{cursor:pointer;font-weight:800;font-stretch:112%;font-size:20px;min-heig
   <button class="tab" data-tab="k" role="tab">Kişiler</button>
   <button class="tab" data-tab="g" role="tab">Gelir · Gider</button>
   <button class="tab" data-tab="r" role="tab">Grafik</button>
-  <button class="tab" data-tab="a" role="tab">Ayarlar</button>
 </nav></div>
 
 <section class="band pane" data-pane="h"><div class="wrap">
@@ -205,6 +205,8 @@ summary{cursor:pointer;font-weight:800;font-stretch:112%;font-size:20px;min-heig
 </div></section>
 
 <section class="band pane" data-pane="a" hidden><div class="wrap" id="set">
+  <h2>Ayarlar</h2>
+  <div class="sub" style="margin:-4px 0 18px"><button class="pri inst" type="button" hidden>📲 Telefona yükle</button></div>
   <div class="who" style="margin-bottom:18px"><span id="who"></span><button id="out" style="min-height:36px">Çıkış</button></div>
   <label class="lbl" style="display:grid;gap:2px;max-width:22em;margin-bottom:24px">Kart kesim günü (ayın kaçı)<input type="number" id="cut" min="1" max="31" inputmode="numeric" placeholder="Örn. 14"><span class="note">Bu güne kadar (dahil) önceki ayın ekstresi gösterilir. Boş bırakırsan takvim ayı kullanılır.</span></label>
   <div style="margin-bottom:28px"><h2>Yıllık tablo</h2><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:-4px 0 8px"><select id="sy" style="width:auto"></select><span class="note">Maaş, aidat ve Eminevim tutarlarını buradan gir; o ayın gelir ve gider listesine kendiliğinden yazılır. Bir aya yazdığın tutar, boş olan sonraki aylara da geçer.</span></div><div class="scroll"><table class="yt" id="sal"></table></div><div id="salq" class="note"></div>
@@ -429,8 +431,10 @@ addEventListener('resize',()=>{if(!$('#f').hidden)sheet(true)});
 $('#cancel').onclick=()=>{const had=editId;resetForm();sheet(false);if(had)render()};
 $('#openF').onclick=()=>{const f=$('#f');if(!f.hidden&&!editId){sheet(false);return}resetForm();render();sheet(true);f.s.focus()};
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#f').hidden)$('#cancel').click()});
-function tab(t){for(const b of document.querySelectorAll('.tab'))b.classList.toggle('on',b.dataset.tab===t);for(const p of document.querySelectorAll('.pane'))p.hidden=p.dataset.pane!==t;try{localStorage.setItem('evbutce.tab',t)}catch(e){}}
+let lastTab='h';
+function tab(t){if(t!=='a')lastTab=t;$('#gear').classList.toggle('on',t==='a');for(const b of document.querySelectorAll('.tab'))b.classList.toggle('on',b.dataset.tab===t);for(const p of document.querySelectorAll('.pane'))p.hidden=p.dataset.pane!==t;try{localStorage.setItem('evbutce.tab',t)}catch(e){}}
 for(const b of document.querySelectorAll('.tab'))b.onclick=()=>tab(b.dataset.tab);
+$('#gear').onclick=()=>{const open=$('#gear').classList.contains('on');tab(open?lastTab:'a');if(!open)scrollTo({top:$('[data-pane="a"]').offsetTop-8,behavior:'smooth'})};
 try{const t=localStorage.getItem('evbutce.tab');if(t&&document.querySelector('[data-pane="'+t+'"]'))tab(t)}catch(e){}
 $('#f').onsubmit=e=>{
   e.preventDefault();const f=e.target,s=f.s.value.trim(),a=num(f.a.value);
