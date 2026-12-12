@@ -107,6 +107,11 @@ summary{cursor:pointer;font-weight:800;font-stretch:112%;font-size:20px;min-heig
 .tile span{font-size:13px;color:var(--mut)}.tile b{font-size:clamp(22px,3vw,34px);font-stretch:112%;font-weight:800;white-space:nowrap;line-height:1.1}
 .tile small{font-size:12px;color:var(--mut)}.tile.r{border-color:var(--red)}.tile.r b{color:var(--red)}.tile .neg{color:var(--red)}
 .gear{position:absolute;top:0;right:0;min-width:44px;padding:0;border:2px solid transparent;display:grid;place-items:center}.gear.on{background:var(--ink);color:var(--bg)}
+.txl{table-layout:fixed}.txl th:nth-child(1),.txl td:nth-child(1){width:4.6em}.txl th:nth-child(3),.txl td:nth-child(3){width:5.5em}.txl th:nth-child(4),.txl td:nth-child(4){width:7.5em}
+.txl td{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.txl .tag{margin:0 6px 0 0}
+.txl thead th{position:sticky;top:0;z-index:3;background:var(--bg);border-bottom:0;box-shadow:inset 0 -2px 0 var(--ink)}
+.txl tbody tr{cursor:pointer}.txl tbody tr:hover td{background:var(--soft)}.txl tbody tr:focus-visible{outline:3px solid var(--red);outline-offset:-3px}
+@media(max-width:600px){.txl{font-size:13px}.txl td,.txl th{padding:8px 3px}.txl th:nth-child(1),.txl td:nth-child(1){width:4.4em}.txl th:nth-child(3),.txl td:nth-child(3){width:4.3em}.txl th:nth-child(4),.txl td:nth-child(4){width:6.6em}}
 .tabs{display:flex;gap:4px;overflow-x:auto;border-bottom:2px solid var(--ink);scrollbar-width:none}
 .tab:first-child{padding-left:0}.tab{flex:none;border:0;border-bottom:4px solid transparent;background:none;white-space:nowrap;padding:0 12px;color:var(--mut)}
 .tab.on{border-bottom-color:var(--ink);color:var(--ink)}
@@ -177,7 +182,7 @@ summary{cursor:pointer;font-weight:800;font-stretch:112%;font-size:20px;min-heig
     <label>Kişi<select name="p"></select></label>
     <label>Tutar ₺<input name="a" class="amt" inputmode="decimal" placeholder="1.250,00" required></label>
     <label>Taksit<input name="n" placeholder="boş · 6 · 3/9" title="Tek çekim için boş bırak. 6 yazarsan 6 aya böler; 3/9 yazarsan 3'ten 9'a kadar taksitleri ekler."></label>
-    <div class="bt" style="display:flex;gap:6px"><button type="button" class="ghost" id="cancel">Kapat</button><button class="pri" id="sb">Ekle</button></div>
+    <div class="bt" style="display:flex;gap:6px"><button type="button" id="fdel" style="margin-right:auto;color:var(--red);border-color:var(--red)" hidden>Sil</button><button type="button" class="ghost" id="cancel">Kapat</button><button class="pri" id="sb">Ekle</button></div>
   </form>
   <div class="tools" id="chips"></div>
   <div id="txw"></div>
@@ -350,9 +355,9 @@ function render(){
     <p class="note">Kalan borç: bu aydan sonraki taksitlerin toplamı (bu ayınki hariç).</p>`;
   }else{
   const rows=m.tx.filter(t=>(!fp||t.p===fp)&&(!ql||(t.s+' '+t.c+' '+t.p).toLocaleLowerCase('tr').includes(ql))).sort((a,b)=>(a.d||'9').localeCompare(b.d||'9'));
-  $('#txw').innerHTML=m.tx.length?`<table class="stack"><thead><tr><th>Tarih</th><th>Harcama</th><th>Kart</th><th>Kişi</th><th class="n">Tutar</th><th></th></tr></thead><tbody>${
-    rows.map(t=>`<tr class="${c.ev.has(t.p)?'':'o'}${t.id===editId?' ed':''}"><td class="d">${esc(dshow(t.d))}</td><td>${esc(t.s)}${t.i?`<span class="tag">${esc(t.i)}</span>`:''}</td><td>${esc(t.c)}</td><td>${esc(t.p)}</td><td class="n">${tl(t.a)}</td><td class="act"><button class="x" data-ed="${esc(t.id)}" aria-label="Düzenle" title="Düzenle">✎</button><button class="x" data-del="${esc(t.id)}" aria-label="Sil" title="Sil">✕</button></td></tr>`).join('')
-  }</tbody><tfoot><tr><td colspan="4">${fp||q?'Filtrelenen':'Toplam'} · ${rows.length} işlem</td><td class="n">${tl(rows.reduce((s,t)=>s+t.a,0))}</td><td></td></tr></tfoot></table>`
+  $('#txw').innerHTML=m.tx.length?`<table class="txl"><thead><tr><th>Tarih</th><th>Açıklama</th><th>Kişi</th><th class="n">Tutar</th></tr></thead><tbody>${
+    rows.map(t=>`<tr class="${c.ev.has(t.p)?'':'o'}${t.id===editId?' ed':''}" data-row="${esc(t.id)}" tabindex="0" title="${esc(t.c)} · düzenlemek için dokun"><td class="d">${esc(dshow(t.d))}</td><td class="s">${t.i?`<span class="tag">${esc(t.i)}</span>`:''}${esc(t.s)}</td><td class="p">${esc(t.p)}</td><td class="n">${tl(t.a)}</td></tr>`).join('')
+  }</tbody><tfoot><tr><td colspan="3">${fp||q?'Filtrelenen':'Toplam'} · ${rows.length} işlem</td><td class="n">${tl(rows.reduce((s,t)=>s+t.a,0))}</td></tr></tfoot></table>`
   :`<div class="empty">${esc(mlabel(cur))} için henüz harcama yok. “+ Harcama ekle” ile başla.</div>`;
   }
   // gelecek
@@ -425,7 +430,7 @@ $('#cut').onchange=e=>{S.set.cut=Math.min(31,Math.max(0,parseInt(e.target.value)
 addEventListener('hashchange',()=>{const h=location.hash.match(/^#ay-(\d{4}-\d{2})$/);if(h&&h[1]!==cur){cur=h[1];autoCur=false;render()}});
 $('#due').onchange=e=>{M().due=e.target.value;dirty(cur);render()};
 $('#q').oninput=e=>{q=e.target.value.trim();render()};
-function resetForm(){const f=$('#f');f.s.value='';f.a.value='';f.n.value='';f.n.disabled=false;$('#sb').textContent='Ekle';$('#fT').textContent='Yeni harcama';editId=null}
+function resetForm(){const f=$('#f');f.s.value='';f.a.value='';f.n.value='';f.n.disabled=false;$('#sb').textContent='Ekle';$('#fT').textContent='Yeni harcama';$('#fdel').hidden=true;editId=null}
 function sheet(open){const f=$('#f');f.hidden=!open;document.body.classList.toggle('fo',open);if(open)document.body.style.setProperty('--fh',(f.offsetHeight+16)+'px')}
 addEventListener('resize',()=>{if(!$('#f').hidden)sheet(true)});
 $('#cancel').onclick=()=>{const had=editId;resetForm();sheet(false);if(had)render()};
@@ -461,9 +466,10 @@ document.addEventListener('click',e=>{
   if(d.go){go(d.go);return}
   if(d.ed){const t=M().tx.find(x=>x.id===d.ed);if(!t)return;const f=$('#f');editId=t.id;f.d.value=t.d;f.s.value=t.s;f.a.value=fmt(t.a);f.n.value=t.i;f.n.disabled=true;
     if(!S.set.cards.includes(t.c))S.set.cards.push(t.c);if(!S.set.people.some(p=>p.n===t.p))S.set.people.push({n:t.p,ev:false});
-    render();f.c.value=t.c;f.p.value=t.p;$('#sb').textContent='Güncelle';$('#fT').textContent='Harcamayı değiştir';sheet(true);f.s.focus({preventScroll:true});return}
-  if(d.del){(async()=>{const m=M(),t=m.tx.find(x=>x.id===d.del);if(!t)return;const k=cur,sib=siblings(k,t);let all=false;
+    render();f.c.value=t.c;f.p.value=t.p;$('#sb').textContent='Güncelle';$('#fT').textContent='Harcamayı değiştir';$('#fdel').hidden=false;$('#fdel').dataset.del=t.id;sheet(true);if(!matchMedia('(pointer:coarse)').matches)f.s.focus({preventScroll:true});return}
+  if(d.del){(async()=>{const m=M(),t=m.tx.find(x=>x.id===d.del);if(!t)return;const fromSheet=b.id==='fdel';const k=cur,sib=siblings(k,t);let all=false;
     if(sib.length){const a=await ask(`“${t.s}” ${t.i} taksit. Diğer ${sib.length} taksit de silinsin mi?`,['Sadece bu ay',`Bütün taksitler (${sib.length+1})`]);if(a<0)return;all=a===1}
+    if(fromSheet){resetForm();sheet(false)}
     const gone=[{k,x:t},...(all?sib:[])].map(({k,x})=>{const L=M(k).tx,i=L.indexOf(x);L.splice(i,1);dirty(k);return{k,x,i}});render();
     toast(all?`${gone.length} taksit silindi: ${t.s}`:'Silindi: '+t.s,()=>{for(const g of gone.reverse()){M(g.k).tx.splice(g.i,0,g.x);dirty(g.k)}render()})})();return}
   if(d.add){M()[d.add].push(d.add==='fix'?{n:'',a:0,ok:false}:{n:'',a:0});dirty(cur);render();const ins=document.querySelectorAll(`[data-l="${d.add}"][data-f="n"]`);ins[ins.length-1]?.focus();return}
@@ -495,6 +501,8 @@ document.addEventListener('click',e=>{if(e.target.id!=='salimp')return;
     for(const r of YR){const L=m[r.l],mx=L.filter(x=>!x.src&&r.re.test(x.n));if(!mx.length)continue;
       const arr=o[r.k]||(o[r.k]=Array(12).fill(0));arr[i]=r2(mx.reduce((s,x)=>s+x.a,0));mx[0].src=r.k;mx[0].a=arr[i];m[r.l]=L.filter(x=>x===mx[0]||!mx.includes(x));dirty(k);n++}}
   dirty('ayar');render();toast(n+' satır tabloya aktarıldı')});
+document.addEventListener('click',e=>{const r=e.target.closest('tr[data-row]');if(!r)return;const btn=document.createElement('button');btn.dataset.ed=r.dataset.row;btn.hidden=true;document.body.append(btn);btn.click();btn.remove()});
+document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.matches?.('tr[data-row]'))e.target.click()});
 document.addEventListener('submit',e=>{if(e.target.id!=='fm')return;e.preventDefault();
   const m=e.target.e.value.trim().toLowerCase();if(!m)return;if(m===me){toast('Kendi e-postanı eklemene gerek yok');return}
   if(S.set.members.includes(m)){toast('Bu adres zaten ekli');return}
