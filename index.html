@@ -109,6 +109,9 @@ summary{cursor:pointer;font-weight:800;font-stretch:112%;font-size:20px;min-heig
 .gear{position:absolute;top:0;right:0;min-width:44px;padding:0;border:2px solid transparent;display:grid;place-items:center}.gear.on{background:var(--ink);color:var(--bg)}
 .txl{table-layout:fixed}.txl th:nth-child(1),.txl td:nth-child(1){width:4.6em}.txl th:nth-child(3),.txl td:nth-child(3){width:5.5em}.txl th:nth-child(4),.txl td:nth-child(4){width:7.5em}
 .txl td{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.txl .tag{margin:0 6px 0 0}
+.txl tfoot td{overflow:visible;text-overflow:clip}@media(max-width:600px){.txl tfoot td{font-size:12px}}
+.txl.tk th:nth-child(1),.txl.tk td:nth-child(1){width:auto}.txl.tk th:nth-child(2),.txl.tk td:nth-child(2){width:5.5em}.txl.tk th:nth-child(3),.txl.tk td:nth-child(3){width:7em}.txl.tk th:nth-child(4),.txl.tk td:nth-child(4){width:7.5em}
+@media(max-width:600px){.txl.tk th:nth-child(1),.txl.tk td:nth-child(1){width:auto}.txl.tk th:nth-child(2),.txl.tk td:nth-child(2){width:4.3em}.txl.tk th:nth-child(3),.txl.tk td:nth-child(3){width:6.3em}.txl.tk th:nth-child(4),.txl.tk td:nth-child(4){width:6.8em}}
 .txl thead th{position:sticky;top:0;z-index:3;background:var(--bg);border-bottom:0;box-shadow:inset 0 -2px 0 var(--ink)}
 .txl tbody tr{cursor:pointer}.txl tbody tr:hover td{background:var(--soft)}.txl tbody tr:focus-visible{outline:3px solid var(--red);outline-offset:-3px}
 @media(max-width:600px){.txl{font-size:13px}.txl td,.txl th{padding:8px 3px}.txl th:nth-child(1),.txl td:nth-child(1){width:4.4em}.txl th:nth-child(3),.txl td:nth-child(3){width:4.3em}.txl th:nth-child(4),.txl td:nth-child(4){width:6.6em}}
@@ -349,10 +352,10 @@ function render(){
   if(fp==='\u0001'){
     const T=m.tx.filter(t=>t.i&&(!ql||(t.s+' '+t.p).toLocaleLowerCase('tr').includes(ql))).map(t=>{const[n,N]=t.i.split('/').map(Number);return{...t,n,N,kal:Math.max(0,(N||0)-(n||0))}}).sort((a,b)=>b.kal-a.kal||a.s.localeCompare(b.s,'tr'));
     const ay=T.reduce((s,t)=>s+t.a,0),kalT=T.reduce((s,t)=>s+t.a*t.kal,0);
-    $('#txw').innerHTML=`<table class="stack"><thead><tr><th>Harcama</th><th>Kişi</th><th>Taksit</th><th class="n">Aylık</th><th class="n">Kalan ay</th><th class="n">Kalan borç</th></tr></thead><tbody>${
-      T.map(t=>`<tr class="${c.ev.has(t.p)?'':'o'}"><td>${esc(t.s)}</td><td>${esc(t.p)}</td><td>${esc(t.i)}</td><td class="n">${tl(t.a)}</td><td class="n">${t.kal?t.kal+' ay':'son taksit'}</td><td class="n">${tl(t.a*t.kal)}</td></tr>`).join('')
-    }</tbody><tfoot><tr><td colspan="3">${T.length} taksit</td><td class="n">${tl(ay)}</td><td></td><td class="n">${tl(kalT)}</td></tr></tfoot></table>
-    <p class="note">Kalan borç: bu aydan sonraki taksitlerin toplamı (bu ayınki hariç).</p>`;
+    $('#txw').innerHTML=`<table class="txl tk"><thead><tr><th>Açıklama</th><th>Kişi</th><th class="n">Aylık</th><th class="n">Kalan</th></tr></thead><tbody>${
+      T.map(t=>`<tr class="${c.ev.has(t.p)?'':'o'}" data-row="${esc(t.id)}" tabindex="0" title="${t.kal?t.kal+' taksit kaldı':'son taksit'} · düzenlemek için dokun"><td class="s"><span class="tag">${esc(t.i)}</span>${esc(t.s)}</td><td class="p">${esc(t.p)}</td><td class="n">${tl(t.a)}</td><td class="n">${t.kal?tl(t.a*t.kal):'bitti'}</td></tr>`).join('')
+    }</tbody><tfoot><tr><td colspan="2">${T.length} taksit</td><td class="n">${tl(ay)}</td><td class="n">${tl(kalT)}</td></tr></tfoot></table>
+    <p class="note">Aylık: bu ayki taksit. Kalan: bu aydan sonra ödenecek taksitlerin toplamı.</p>`;
   }else{
   const rows=m.tx.filter(t=>(!fp||t.p===fp)&&(!ql||(t.s+' '+t.c+' '+t.p).toLocaleLowerCase('tr').includes(ql))).sort((a,b)=>(a.d||'9').localeCompare(b.d||'9'));
   $('#txw').innerHTML=m.tx.length?`<table class="txl"><thead><tr><th>Tarih</th><th>Açıklama</th><th>Kişi</th><th class="n">Tutar</th></tr></thead><tbody>${
