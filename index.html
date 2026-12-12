@@ -164,6 +164,7 @@ summary{cursor:pointer;font-weight:800;font-stretch:112%;font-size:20px;min-heig
     <span class="m" id="ml"></span>
     <button class="ghost" id="next" aria-label="Sonraki ay">›</button>
     <button id="tdy">Bu ay</button>
+    <div class="note" id="cutn" style="flex-basis:100%;text-align:center;margin-top:-4px"></div>
   </div>
 </div>
 <div class="wrap"><div class="tiles" id="hero"></div></div></header>
@@ -327,6 +328,7 @@ function bars(obj,ev,colorOthers){
 function render(){
   needR=false;
   if(autoCur)cur=curMonth();
+  {const c=S.set.cut,d=new Date(),cm=curMonth();$('#cutn').textContent=c?(cur===cm?`Kesim ayın ${c}'i: şu an ${mlabel(cm)} ekstresi açık`:`Açık olan ekstre: ${mlabel(cm)} · “Bu ay” ile dön`):''}
   const c=calc(cur),m=c.m;
   $('#ml').textContent=mlabel(cur);
   $('#due').value=m.due||'';
@@ -596,7 +598,9 @@ function onUser(u){
   const {fs,db}=fb;st('Veriler yükleniyor…');
   // Eşinin paylaştığı bütçe var mı? (members alanında bu e-posta geçen başka bir kayıt)
   (async()=>{let r=uid;
-    if(me)try{const qs=await fs.getDocs(fs.query(fs.collection(db,'butce'),fs.where('members','array-contains',me)));const d=qs.docs.find(x=>x.id!==uid);if(d)r=d.id;shareErr=''}catch(e){shareErr=e.code||'hata';console.warn('Paylaşım sorgusu:',e.code||e)}
+    if(me)try{const qs=await fs.getDocs(fs.query(fs.collection(db,'butce'),fs.where('members','array-contains',me)));const d=qs.docs.find(x=>x.id!==uid);shareErr='';
+      // Kendi bütçesinde ay verisi olan kullanıcı kendi bütçesinde kalır; boşsa eşinin paylaştığı bütçeye geçer
+      if(d){const own=await fs.getDocs(fs.query(fs.collection(db,'butce',uid,'aylar'),fs.limit(1)));if(own.empty)r=d.id}}catch(e){shareErr=e.code||'hata';console.warn('Paylaşım sorgusu:',e.code||e)}
     if(uid!==u.uid)return;root=r;listen();render();
   })();
 }
