@@ -99,6 +99,7 @@ class Elm327 private constructor(private val socket: BluetoothSocket) {
             throw IOException("Araçla iletişim kurulamadı. Kontağın açık olduğundan emin olun.")
         }
         isCan = ObdParser.isCanProtocol(send("ATDPN"))
+        readSupportedPids()
     }
 
     /** mode: 0x03 kayıtlı, 0x07 bekleyen, 0x0A kalıcı. Desteklenmiyorsa boş liste. */
@@ -118,4 +119,50 @@ class Elm327 private constructor(private val socket: BluetoothSocket) {
 
     /** Mod 04: tüm kayıtlı/bekleyen kodları ve donmuş çerçeve verisini siler. */
     fun clearDtcs(): Boolean = send("04", 10000).replace(" ", "").contains("44")
+
+    /** Aracın desteklediği Mod 01 PID'leri. Boş küme: bilinmiyor (hepsi denenir). */
+    var supportedPids: Set<Int> = emptySet()
+        private set
+
+    fun readSupportedPids() {
+        val all = mutableSetOf<Int>()
+        var base = 0x00
+        while (base <= 0x40) {
+            val r = try { send(String.format("01%02X", base)) } catch (e: IOException) { break }
+            val s = Pids.parseSupported(r, base)
+            all += s
+            if ((base + 0x20) !in s) break
+            base += 0x20
+        }
+        supportedPids = all
+    }
+
+    fun isSupported(pid: Int) = supportedPids.isEmpty() || pid in supportedPids
+
+    /** Tek bir canlı değer. Araç yanıt vermezse null. Bağlantı koparsa istisna. */
+    fun readPid(def: PidDef): Double? {
+        val r = try { send(String.format("01%02X", def.pid), 2500) } catch (e: IOException) {
+            if (e.message?.contains("koptu") == true) throw e
+            return null
+        }
+        return Pids.parseMode01(r, def.pid)?.let { def.decode(it) }
+    }
+
+    fun readReadiness(): Readiness? =
+        try { Pids.parseReadiness(send("0101")) } catch (e: IOException) { null }
+
+    /** Donmuş çerçeve: (tetikleyen kod, değerler). Kayıt yoksa null. */
+    fun readFreezeFrame(): Pair<String, List<Pair<PidDef, Double>>>? {
+        val dtcBytes = try { Pids.parseMode02(send("020200"), 0x02) } catch (e: IOException) { null }
+        if (dtcBytes == null || dtcBytes.size < 2 || (dtcBytes[0] == 0 && dtcBytes[1] == 0)) return null
+        val code = ObdParser.decodeDtc(dtcBytes[0], dtcBytes[1])
+        val values = Pids.FREEZE.mapNotNull { def ->
+            val r = try { send(String.format("02%02X00", def.pid), 2500) } catch (e: IOException) { null }
+            r?.let { Pids.parseMode02(it, def.pid) }?.let { def.decode(it) }?.let { def to it }
+        }
+        return code to values
+    }
+
+    fun readVin(): String? =
+        try { Pids.parseVin(send("0902", 5000), isCan) } catch (e: IOException) { null }
 }

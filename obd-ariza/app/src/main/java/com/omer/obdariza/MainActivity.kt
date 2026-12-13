@@ -13,7 +13,9 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.View
+import android.view.WindowManager
 import android.widget.Button
+import android.widget.GridLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -21,34 +23,73 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
+import com.google.android.material.progressindicator.LinearProgressIndicator
+import com.google.android.material.tabs.TabLayout
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.Locale
 import java.util.concurrent.Executors
 
 class MainActivity : AppCompatActivity() {
 
     private data class FoundDtc(val code: String, val kinds: MutableList<String>)
 
+    // Ortak
     private lateinit var tvStatus: TextView
     private lateinit var tvVehicle: TextView
-    private lateinit var tvSummary: TextView
     private lateinit var btnConnect: MaterialButton
+    private lateinit var progress: View
+    private lateinit var tabs: TabLayout
+    private lateinit var pages: List<View>
+
+    // Arızalar
+    private lateinit var tvSummary: TextView
     private lateinit var btnRead: MaterialButton
     private lateinit var btnClear: MaterialButton
-    private lateinit var progress: View
     private lateinit var dtcContainer: LinearLayout
+
+    // Canlı veri
+    private lateinit var tvRpm: TextView
+    private lateinit var tvSpeed: TextView
+    private lateinit var rpmBar: LinearProgressIndicator
+    private lateinit var liveGrid: GridLayout
+    private lateinit var tvLiveRate: TextView
+    private lateinit var btnRecord: MaterialButton
+    private lateinit var tvTripTitle: TextView
+    private lateinit var chart: LineChartView
+    private lateinit var tvTripSummary: TextView
+    private lateinit var btnShareCsv: MaterialButton
+    private val valueViews = mutableMapOf<Int, TextView>()
+
+    // Araç bilgisi
+    private lateinit var btnInfo: MaterialButton
+    private lateinit var tvReadinessSummary: TextView
+    private lateinit var readinessContainer: LinearLayout
+    private lateinit var tvFreeze: TextView
+    private lateinit var tvVin: TextView
+    private var infoLoaded = false
 
     private val elmThread = Executors.newSingleThreadExecutor()
     private val elmDispatcher: CoroutineDispatcher = elmThread.asCoroutineDispatcher()
     private var elm: Elm327? = null
     private var busy = false
     private var lastCodes: List<FoundDtc> = emptyList()
+
+    private var liveJob: Job? = null
+    private val latest = mutableMapOf<Int, Double>()
+    private var trip: TripLog? = null
+    private var lastTrip: TripLog? = null
 
     private val prefs by lazy { getSharedPreferences("obd", MODE_PRIVATE) }
 
@@ -64,26 +105,74 @@ class MainActivity : AppCompatActivity() {
 
         tvStatus = findViewById(R.id.tvStatus)
         tvVehicle = findViewById(R.id.tvVehicle)
-        tvSummary = findViewById(R.id.tvSummary)
         btnConnect = findViewById(R.id.btnConnect)
+        progress = findViewById(R.id.progress)
+        tabs = findViewById(R.id.tabs)
+        pages = listOf(findViewById(R.id.pageFaults), findViewById(R.id.pageLive), findViewById(R.id.pageInfo))
+
+        tvSummary = findViewById(R.id.tvSummary)
         btnRead = findViewById(R.id.btnRead)
         btnClear = findViewById(R.id.btnClear)
-        progress = findViewById(R.id.progress)
         dtcContainer = findViewById(R.id.dtcContainer)
+
+        tvRpm = findViewById(R.id.tvRpm)
+        tvSpeed = findViewById(R.id.tvSpeed)
+        rpmBar = findViewById(R.id.rpmBar)
+        liveGrid = findViewById(R.id.liveGrid)
+        tvLiveRate = findViewById(R.id.tvLiveRate)
+        btnRecord = findViewById(R.id.btnRecord)
+        tvTripTitle = findViewById(R.id.tvTripTitle)
+        chart = findViewById(R.id.chart)
+        tvTripSummary = findViewById(R.id.tvTripSummary)
+        btnShareCsv = findViewById(R.id.btnShareCsv)
+
+        btnInfo = findViewById(R.id.btnInfo)
+        tvReadinessSummary = findViewById(R.id.tvReadinessSummary)
+        readinessContainer = findViewById(R.id.readinessContainer)
+        tvFreeze = findViewById(R.id.tvFreeze)
+        tvVin = findViewById(R.id.tvVin)
 
         btnConnect.setOnClickListener { if (elm == null) startConnect() else disconnect() }
         btnRead.setOnClickListener { readCodes() }
         btnClear.setOnClickListener { confirmClear() }
+        btnRecord.setOnClickListener { if (trip == null) startTrip() else stopTrip() }
+        btnShareCsv.setOnClickListener { shareCsv() }
+        btnInfo.setOnClickListener { readVehicleInfo() }
+
+        tabs.addOnTabSelectedListener(object : TabLayout.OnTabSelectedListener {
+            override fun onTabSelected(tab: TabLayout.Tab) = onTabChanged(tab.position)
+            override fun onTabUnselected(tab: TabLayout.Tab) {}
+            override fun onTabReselected(tab: TabLayout.Tab) {}
+        })
+
+        buildLiveGrid()
         updateUi()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (tabs.selectedTabPosition == 1) startLive()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        if (trip == null) stopLive() // kayıt sürüyorsa arka planda devam etsin
     }
 
     override fun onDestroy() {
         super.onDestroy()
+        liveJob?.cancel()
         elm?.close()
         elmThread.shutdown()
     }
 
-    // ---------- Bağlantı ----------
+    private fun onTabChanged(pos: Int) {
+        pages.forEachIndexed { i, v -> v.visibility = if (i == pos) View.VISIBLE else View.GONE }
+        if (pos == 1) startLive() else if (trip == null) stopLive()
+        if (pos == 2 && elm != null && !infoLoaded) readVehicleInfo()
+    }
+
+    // ================= Bağlantı =================
 
     private fun startConnect() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
@@ -115,8 +204,7 @@ class MainActivity : AppCompatActivity() {
                 .show()
             return
         }
-        val devices = adapter.bondedDevices
-            .sortedByDescending { looksLikeObd(it) }
+        val devices = adapter.bondedDevices.sortedByDescending { looksLikeObd(it) }
         if (devices.isEmpty()) {
             showPairingHelp()
             return
@@ -176,21 +264,25 @@ class MainActivity : AppCompatActivity() {
             prefs.edit().putString("last_device", device.address).apply()
             val protocol = if (e.isCan) "CAN" else "OBD (eski protokol)"
             tvVehicle.text = "Adaptör: ${device.name ?: device.address} · $protocol"
+            buildLiveGrid()
             readCodesInternal()
         }
     }
 
     private fun disconnect() {
+        if (trip != null) stopTrip()
+        stopLive()
         elm?.close()
         elm = null
         lastCodes = emptyList()
+        infoLoaded = false
         dtcContainer.removeAllViews()
         tvVehicle.text = ""
         tvSummary.text = ""
         updateUi()
     }
 
-    // ---------- Hata kodları ----------
+    // ================= Hata kodları =================
 
     private fun readCodes() = runTask("Hata kodları okunuyor…") { readCodesInternal() }
 
@@ -233,15 +325,16 @@ class MainActivity : AppCompatActivity() {
             setTextColor(info.severity.color)
             setTypeface(typeface, Typeface.BOLD)
         }
-        view.findViewById<Button>(R.id.btnSearch).setOnClickListener {
-            val q = Uri.encode("${info.code} arıza kodu")
-            try {
-                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=$q")))
-            } catch (ex: Exception) {
-                toast("Tarayıcı açılamadı.")
-            }
-        }
+        view.findViewById<Button>(R.id.btnSearch).setOnClickListener { searchWeb("${info.code} arıza kodu") }
         return view
+    }
+
+    private fun searchWeb(query: String) {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=" + Uri.encode(query))))
+        } catch (ex: Exception) {
+            toast("Tarayıcı açılamadı.")
+        }
     }
 
     private fun confirmClear() {
@@ -255,6 +348,7 @@ class MainActivity : AppCompatActivity() {
                     "tüm kayıtlı ve bekleyen kodlar birlikte silinir, arıza lambası söner.\n\n" +
                     "• Arıza giderilmediyse kod kısa süre içinde geri gelir.\n" +
                     "• \"Kalıcı\" kodlar silinemez, araç arızanın düzeldiğini kendisi doğrulayınca kaybolur.\n" +
+                    "• Silme işlemi muayene hazırlık testlerini sıfırlar; muayeneden hemen önce silmeyin.\n" +
                     "• Silme sırasında kontak açık, motor kapalı olmalı."
             )
             .setPositiveButton("Hepsini sil") { _, _ -> clearCodes() }
@@ -270,6 +364,7 @@ class MainActivity : AppCompatActivity() {
             toast("Araç silme komutunu kabul etmedi. Motoru kapatıp kontağı açık bırakarak tekrar deneyin.")
             return@runTask
         }
+        infoLoaded = false
         delay(1500)
         readCodesInternal()
         val back = lastCodes.map { it.code }.filter { it in before }
@@ -278,7 +373,242 @@ class MainActivity : AppCompatActivity() {
         AlertDialog.Builder(this).setMessage(msg).setPositiveButton("Tamam", null).show()
     }
 
-    // ---------- Yardımcılar ----------
+    // ================= Canlı veri =================
+
+    private fun liveDefs(): List<PidDef> {
+        val e = elm
+        return Pids.LIVE.filter { e == null || e.isSupported(it.pid) }
+    }
+
+    /** Devir ve hız dışındaki değerler için kart ızgarası. */
+    private fun buildLiveGrid() {
+        liveGrid.removeAllViews()
+        valueViews.clear()
+        for (def in liveDefs()) {
+            if (def.pid in Pids.FAST) continue
+            val card = layoutInflater.inflate(R.layout.item_value, liveGrid, false)
+            card.findViewById<TextView>(R.id.tvName).text = "${def.name} (${def.unit})"
+            valueViews[def.pid] = card.findViewById(R.id.tvValue)
+            card.layoutParams = GridLayout.LayoutParams(
+                GridLayout.spec(GridLayout.UNDEFINED),
+                GridLayout.spec(GridLayout.UNDEFINED, 1f),
+            ).apply {
+                width = 0
+                val m = (4 * resources.displayMetrics.density).toInt()
+                setMargins(m, m, m, m)
+            }
+            liveGrid.addView(card)
+        }
+    }
+
+    private fun startLive() {
+        val e = elm ?: return
+        if (liveJob?.isActive == true) return
+        liveJob = lifecycleScope.launch {
+            val defs = liveDefs()
+            val fast = defs.filter { it.pid in Pids.FAST }
+            val slow = defs.filter { it.pid !in Pids.FAST }
+            var i = 0
+            var cycles = 0
+            var misses = 0
+            var t0 = System.currentTimeMillis()
+            while (isActive && elm === e) {
+                val batch = fast + listOfNotNull(slow.getOrNull(if (slow.isEmpty()) 0 else i % slow.size))
+                i++
+                val values = try {
+                    withContext(elmDispatcher) {
+                        batch.mapNotNull { d -> e.readPid(d)?.let { d.pid to it } }.toMap()
+                    }
+                } catch (ex: CancellationException) {
+                    throw ex
+                } catch (ex: Exception) {
+                    showError(ex.message ?: "Bağlantı koptu")
+                    disconnect()
+                    break
+                }
+                if (values.isEmpty()) {
+                    misses++
+                    if (misses >= 5) {
+                        tvLiveRate.text = "Araç yanıt vermiyor. Kontak kapandı mı?"
+                        delay(1000)
+                    }
+                } else {
+                    misses = 0
+                }
+                latest.putAll(values)
+                renderLive()
+                trip?.let { t ->
+                    if (values.isNotEmpty()) t.add(latest)
+                    btnRecord.text = "Kaydı durdur  (${t.durationSec / 60}:${"%02d".format(t.durationSec % 60)})"
+                }
+                cycles++
+                val now = System.currentTimeMillis()
+                if (now - t0 >= 3000) {
+                    val hz = cycles * 1000.0 / (now - t0)
+                    tvLiveRate.text = String.format(Locale("tr", "TR"), "Tazeleme: saniyede %.1f tur", hz)
+                    cycles = 0
+                    t0 = now
+                }
+            }
+        }
+    }
+
+    private fun stopLive() {
+        liveJob?.cancel()
+        liveJob = null
+    }
+
+    private fun renderLive() {
+        latest[Pids.RPM.pid]?.let {
+            tvRpm.text = Pids.RPM.format(it)
+            rpmBar.setProgressCompat(it.toInt().coerceAtMost(7000), false)
+        }
+        latest[Pids.SPEED.pid]?.let { tvSpeed.text = Pids.SPEED.format(it) }
+        for ((pid, tv) in valueViews) {
+            val d = Pids.byPid(pid) ?: continue
+            latest[pid]?.let { tv.text = d.format(it) }
+        }
+    }
+
+    // ================= Sürüş kaydı =================
+
+    private fun startTrip() {
+        if (elm == null) {
+            toast("Önce adaptöre bağlanın.")
+            return
+        }
+        trip = TripLog()
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        btnRecord.text = "Kaydı durdur"
+        startLive()
+    }
+
+    private fun stopTrip() {
+        val t = trip ?: return
+        trip = null
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        btnRecord.text = "Sürüş kaydını başlat"
+        if (tabs.selectedTabPosition != 1) stopLive()
+        if (t.rows.isEmpty()) {
+            toast("Kayıtta veri yok.")
+            return
+        }
+        lastTrip = t
+        tvTripTitle.visibility = View.VISIBLE
+        chart.visibility = View.VISIBLE
+        btnShareCsv.visibility = View.VISIBLE
+        chart.setSeries(
+            listOf(
+                LineChartView.Series("Hız", 0xFF1565C0.toInt(), t.series(Pids.SPEED.pid)),
+                LineChartView.Series("Devir", 0xFFE65100.toInt(), t.series(Pids.RPM.pid)),
+            )
+        )
+        tvTripSummary.text = t.summary()
+    }
+
+    private fun shareCsv() {
+        val t = lastTrip ?: return
+        try {
+            val dir = File(cacheDir, "trips").apply { mkdirs() }
+            val file = File(dir, t.fileName())
+            file.writeText(t.toCsv(), Charsets.UTF_8)
+            val uri = FileProvider.getUriForFile(this, "$packageName.files", file)
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = "text/csv"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                putExtra(Intent.EXTRA_SUBJECT, "Sürüş kaydı ${t.fileName()}")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(Intent.createChooser(send, "Kaydı paylaş"))
+        } catch (ex: Exception) {
+            showError("Dosya paylaşılamadı: ${ex.message}")
+        }
+    }
+
+    // ================= Araç bilgisi =================
+
+    private fun readVehicleInfo() {
+        if (elm == null) {
+            toast("Önce adaptöre bağlanın.")
+            return
+        }
+        val wasLive = liveJob?.isActive == true
+        stopLive()
+        runTask("Araç bilgileri okunuyor…") {
+            val e = elm ?: return@runTask
+            val readiness = withContext(elmDispatcher) { e.readReadiness() }
+            showReadiness(readiness)
+            val freeze = withContext(elmDispatcher) { e.readFreezeFrame() }
+            showFreeze(freeze)
+            val vin = withContext(elmDispatcher) { e.readVin() }
+            showVin(vin)
+            infoLoaded = true
+            tvStatus.text = "Bağlı"
+            if (wasLive || trip != null) startLive()
+        }
+    }
+
+    private fun showReadiness(r: Readiness?) {
+        readinessContainer.removeAllViews()
+        if (r == null) {
+            tvReadinessSummary.text = "Araç bu bilgiyi vermedi."
+            return
+        }
+        val bad = r.incomplete
+        tvReadinessSummary.text = when {
+            r.milOn -> "✗ Arıza lambası yanıyor – bu haliyle muayeneden geçmez."
+            bad.isEmpty() -> "✓ Tüm testler tamam – muayeneye hazır görünüyor."
+            else -> "⚠ ${bad.size} test tamamlanmadı. Kod sildiyseniz ya da akü söküldüyse, " +
+                "şehir içi + şehir dışı karışık 50–100 km sürüşten sonra tekrar kontrol edin."
+        }
+        tvReadinessSummary.setTextColor(
+            when {
+                r.milOn -> Severity.HIGH.color
+                bad.isEmpty() -> Severity.LOW.color
+                else -> Severity.MEDIUM.color
+            }
+        )
+        for (m in r.monitors) {
+            val tv = TextView(this)
+            tv.text = if (m.complete) "✓  ${m.name}" else "✗  ${m.name} – tamamlanmadı"
+            tv.setTextColor(if (m.complete) Severity.LOW.color else Severity.MEDIUM.color)
+            tv.textSize = 15f
+            tv.setPadding(0, 6, 0, 6)
+            readinessContainer.addView(tv)
+        }
+        val engine = TextView(this)
+        engine.text = if (r.diesel) "Motor tipi: dizel" else "Motor tipi: benzinli"
+        engine.alpha = 0.6f
+        engine.setPadding(0, 8, 0, 0)
+        readinessContainer.addView(engine)
+    }
+
+    private fun showFreeze(f: Pair<String, List<Pair<PidDef, Double>>>?) {
+        if (f == null) {
+            tvFreeze.text = "Kayıtlı donmuş çerçeve yok (arıza kodu yoksa normaldir)."
+            return
+        }
+        val (code, values) = f
+        val info = DtcDatabase.lookup(code)
+        val sb = StringBuilder("Tetikleyen kod: $code – ${info.description}\n")
+        values.forEach { (d, v) -> sb.append("\n• ${d.name}: ${d.format(v)} ${d.unit}") }
+        if (values.isEmpty()) sb.append("\nAraç çerçeve değerlerini vermedi.")
+        tvFreeze.text = sb.toString()
+    }
+
+    private fun showVin(vin: String?) {
+        if (vin == null) {
+            tvVin.text = "Araç şasi numarasını vermedi (2005 öncesi araçlarda yaygın)."
+            return
+        }
+        val sb = StringBuilder(vin)
+        Pids.vinMaker(vin)?.let { sb.append("\nÜretici: $it") }
+        Pids.vinYear(vin)?.let { sb.append("\nModel yılı (VIN'e göre): $it") }
+        sb.append("\n\nRuhsattaki şasi numarasıyla karşılaştırabilirsiniz.")
+        tvVin.text = sb.toString()
+    }
+
+    // ================= Yardımcılar =================
 
     private fun runTask(message: String, block: suspend () -> Unit) {
         if (busy) return
@@ -288,20 +618,26 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             try {
                 block()
+            } catch (ex: CancellationException) {
+                throw ex
             } catch (ex: Exception) {
                 val msg = ex.message ?: ex.javaClass.simpleName
                 if (elm != null && msg.contains("koptu")) disconnect()
-                AlertDialog.Builder(this@MainActivity)
-                    .setTitle("Hata")
-                    .setMessage(msg)
-                    .setPositiveButton("Tamam", null)
-                    .show()
+                showError(msg)
                 if (elm == null) tvStatus.text = "Bağlı değil"
             } finally {
                 busy = false
                 updateUi()
             }
         }
+    }
+
+    private fun showError(msg: String) {
+        AlertDialog.Builder(this)
+            .setTitle("Hata")
+            .setMessage(msg)
+            .setPositiveButton("Tamam", null)
+            .show()
     }
 
     private fun updateUi() {
@@ -311,6 +647,8 @@ class MainActivity : AppCompatActivity() {
         btnConnect.isEnabled = !busy
         btnRead.isEnabled = connected && !busy
         btnClear.isEnabled = connected && !busy
+        btnInfo.isEnabled = connected && !busy
+        btnRecord.isEnabled = connected || trip != null
         if (!connected && !busy) tvStatus.text = "Bağlı değil"
     }
 
