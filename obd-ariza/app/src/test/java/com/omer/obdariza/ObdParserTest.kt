@@ -2,6 +2,7 @@ package com.omer.obdariza
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -61,10 +62,64 @@ class ObdParserTest {
     }
 
     @Test
+    fun milSumsEcus() {
+        assertEquals(Pair(true, 3), ObdParser.parseMilStatus("410101000000\r410182000000"))
+    }
+
+    @Test
     fun protocol() {
-        assertTrue(ObdParser.isCanProtocol("A6"))
-        assertTrue(ObdParser.isCanProtocol("8"))
-        assertFalse(ObdParser.isCanProtocol("A3"))
-        assertFalse(ObdParser.isCanProtocol("5"))
+        assertEquals(true, ObdParser.detectCan("A6"))
+        assertEquals(true, ObdParser.detectCan("8"))
+        assertEquals(false, ObdParser.detectCan("A3"))
+        assertEquals(false, ObdParser.detectCan("5"))
+        assertEquals(true, ObdParser.detectCan("AUTO, ISO 15765-4 (CAN 11/500)"))
+        assertEquals(false, ObdParser.detectCan("AUTO, ISO 14230-4 (KWP FAST)"))
+        assertNull(ObdParser.detectCan("?"))
+        assertNull(ObdParser.detectCan("A0"))
+        assertNull(ObdParser.detectCan(""))
+    }
+
+    private fun status(raw: String, mil: Pair<Boolean, Int>?, can: Boolean = true) =
+        ObdParser.readStatus(ObdParser.parseDtcReply(raw, 0x03, can), mil)
+
+    @Test
+    fun cleanReplyIsTrusted() {
+        assertEquals(ReadStatus.OK, status("4300", Pair(false, 0)))
+        assertEquals(ReadStatus.OK, status("4300", null))
+        assertEquals(ReadStatus.OK, status("43000000000000", Pair(false, 0), can = false))
+        assertEquals(ReadStatus.OK, status("43010133", Pair(true, 1)))
+    }
+
+    @Test
+    fun failedReadIsNotClean() {
+        for (raw in listOf("NO DATA", "CAN ERROR", "STOPPED", "UNABLE TO CONNECT", "?", "", "7F0322")) {
+            assertEquals(raw, ReadStatus.FAILED, status(raw, null))
+            assertEquals(raw, ReadStatus.FAILED, status(raw, Pair(true, 2)))
+        }
+        assertEquals(ReadStatus.FAILED, status("CAN ERROR", Pair(false, 0)))
+        // Eski araç: kod yokken yanıt vermez ama lamba/sayı bilgisi temiz
+        assertEquals(ReadStatus.OK, status("NO DATA", Pair(false, 0), can = false))
+    }
+
+    @Test
+    fun partialRead() {
+        assertEquals(ReadStatus.PARTIAL, status("4300", Pair(true, 2)))
+        assertEquals(ReadStatus.PARTIAL, status("43010133", Pair(true, 2)))
+        assertEquals(ReadStatus.PARTIAL, status("43020133", null)) // iki kod bildirip bir kod gelmiş
+        assertEquals(ReadStatus.PARTIAL, status("43010133\r<RX ERROR", null))
+    }
+
+    @Test
+    fun replyOnSearchingLine() {
+        assertEquals(listOf("P0133"), ObdParser.parseDtcs("SEARCHING...43010133", 0x03, true))
+        assertEquals(listOf("P0133"), ObdParser.parseDtcs("BUS INIT: ...OK\r43013300000000", 0x03, false))
+    }
+
+    @Test
+    fun clearAccepted() {
+        assertTrue(ObdParser.isClearAccepted("44"))
+        assertFalse(ObdParser.isClearAccepted("7F0422"))
+        assertFalse(ObdParser.isClearAccepted("410C1440"))
+        assertFalse(ObdParser.isClearAccepted("NO DATA"))
     }
 }

@@ -7,6 +7,7 @@ import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
@@ -22,8 +23,10 @@ import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
@@ -101,6 +104,11 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Tema sürüş sırasında değişirse ekran (ve bağlantı) yeniden kurulmasın; açılıştaki tema kalır
+        val night = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+        delegate.localNightMode =
+            if (night == Configuration.UI_MODE_NIGHT_YES) AppCompatDelegate.MODE_NIGHT_YES
+            else AppCompatDelegate.MODE_NIGHT_NO
         setContentView(R.layout.activity_main)
 
         tvStatus = findViewById(R.id.tvStatus)
@@ -262,10 +270,22 @@ class MainActivity : AppCompatActivity() {
             }
             elm = e
             prefs.edit().putString("last_device", device.address).apply()
-            val protocol = if (e.isCan) "CAN" else "OBD (eski protokol)"
+            val protocol = when (e.isCan) {
+                true -> "CAN"
+                false -> "OBD (eski protokol)"
+                null -> "protokol bilinmiyor"
+            }
             tvVehicle.text = "Adaptör: ${device.name ?: device.address} · $protocol"
+            resetLiveValues()
             buildLiveGrid()
-            readCodesInternal()
+            try {
+                readCodesInternal()
+            } finally {
+                // Canlı veri sekmesindeyken bağlanıldıysa okuma hemen başlasın
+                if (tabs.selectedTabPosition == 1 &&
+                    lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+                ) startLive()
+            }
         }
     }
 
@@ -279,6 +299,8 @@ class MainActivity : AppCompatActivity() {
         dtcContainer.removeAllViews()
         tvVehicle.text = ""
         tvSummary.text = ""
+        tvLiveRate.text = ""
+        resetLiveValues()
         updateUi()
     }
 
@@ -286,30 +308,61 @@ class MainActivity : AppCompatActivity() {
 
     private fun readCodes() = runTask("Hata kodları okunuyor…") { readCodesInternal() }
 
-    private suspend fun readCodesInternal() {
-        val e = elm ?: return
+    private class CodeScan(
+        val codes: List<FoundDtc>,
+        val stored: DtcReply,
+        val pendingAnswered: Boolean,
+        val mil: Pair<Boolean, Int>?,
+        val voltage: String?,
+    )
+
+    /** Kodları okuyup gösterir; kayıtlı kod listesine ne kadar güvenilebileceğini döndürür. */
+    private suspend fun readCodesInternal(): ReadStatus {
+        val e = elm ?: return ReadStatus.FAILED
+        // Okuma yarıda kalırsa önceki sonuç ekranda kalmasın
+        tvSummary.text = ""
+        dtcContainer.removeAllViews()
+        lastCodes = emptyList()
         val result = withContext(elmDispatcher) {
             val found = linkedMapOf<String, FoundDtc>()
             fun add(codes: List<String>, kind: String) =
                 codes.forEach { found.getOrPut(it) { FoundDtc(it, mutableListOf()) }.kinds += kind }
-            add(e.readDtcs(0x03), "Kayıtlı")
-            add(e.readDtcs(0x07), "Bekleyen")
-            add(e.readDtcs(0x0A), "Kalıcı")
-            Triple(found.values.toList(), e.readMilStatus(), e.readVoltage())
+            val stored = e.readDtcs(0x03)
+            val pending = e.readDtcs(0x07)
+            add(stored.codes, "Kayıtlı")
+            add(pending.codes, "Bekleyen")
+            add(e.readDtcs(0x0A).codes, "Kalıcı")
+            CodeScan(found.values.toList(), stored, pending.complete, e.readMilStatus(), e.readVoltage())
         }
-        val (codes, mil, voltage) = result
-        lastCodes = codes
-        showCodes(codes, mil, voltage)
+        lastCodes = result.codes
+        val status = ObdParser.readStatus(result.stored, result.mil)
+        showCodes(result, status, e.isCan != null)
+        return status
     }
 
-    private fun showCodes(codes: List<FoundDtc>, mil: Pair<Boolean, Int>?, voltage: String?) {
+    private fun showCodes(scan: CodeScan, status: ReadStatus, protocolKnown: Boolean) {
+        val codes = scan.codes
+        val mil = scan.mil
+        val voltage = scan.voltage
         dtcContainer.removeAllViews()
         val parts = mutableListOf<String>()
         mil?.let { parts += if (it.first) "Arıza lambası: YANIYOR" else "Arıza lambası: sönük" }
         voltage?.let { parts += "Akü: $it" }
         tvStatus.text = parts.joinToString("   ·   ").ifEmpty { "Bağlı" }
 
-        tvSummary.text = if (codes.isEmpty()) "✓ Hata kodu bulunamadı." else "${codes.size} hata kodu bulundu"
+        tvSummary.text = when {
+            !protocolKnown ->
+                "⚠ Adaptör araç protokolünü bildirmedi. Yanlış kod göstermemek için kodlar okunmadı."
+            status == ReadStatus.FAILED ->
+                "⚠ Kayıtlı hata kodları okunamadı. Kontağın açık olduğundan emin olup tekrar deneyin."
+            status == ReadStatus.PARTIAL && mil != null && mil.second > scan.stored.count ->
+                "⚠ Araç ${mil.second} kayıtlı kod bildiriyor, ${scan.stored.count} tanesi okunabildi. Tekrar deneyin."
+            status == ReadStatus.PARTIAL ->
+                "⚠ Kodlar eksik okunmuş olabilir. Tekrar deneyin."
+            codes.isNotEmpty() -> "${codes.size} hata kodu bulundu"
+            scan.pendingAnswered -> "✓ Hata kodu bulunamadı."
+            else -> "✓ Kayıtlı hata kodu yok. (Bekleyen kodlar okunamadı.)"
+        }
         codes.forEach { dtcContainer.addView(buildCard(it)) }
     }
 
@@ -366,10 +419,14 @@ class MainActivity : AppCompatActivity() {
         }
         infoLoaded = false
         delay(1500)
-        readCodesInternal()
+        val status = readCodesInternal()
         val back = lastCodes.map { it.code }.filter { it in before }
-        val msg = if (back.isEmpty()) "Kodlar silindi."
-        else "Silindi, ama ${back.joinToString()} hemen geri geldi: arıza hâlâ devam ediyor."
+        val msg = when {
+            back.isNotEmpty() -> "Silindi, ama ${back.joinToString()} hemen geri geldi: arıza hâlâ devam ediyor."
+            status != ReadStatus.OK ->
+                "Araç silme komutunu onayladı, ama kodlar tekrar okunamadı. \"Hataları oku\" ile kontrol edin."
+            else -> "Kodlar silindi."
+        }
         AlertDialog.Builder(this).setMessage(msg).setPositiveButton("Tamam", null).show()
     }
 
@@ -429,6 +486,7 @@ class MainActivity : AppCompatActivity() {
                 if (values.isEmpty()) {
                     misses++
                     if (misses >= 5) {
+                        resetLiveValues() // eski değerler güncelmiş gibi kalmasın
                         tvLiveRate.text = "Araç yanıt vermiyor. Kontak kapandı mı?"
                         delay(1000)
                     }
@@ -443,7 +501,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 cycles++
                 val now = System.currentTimeMillis()
-                if (now - t0 >= 3000) {
+                if (now - t0 >= 3000 && misses < 5) {
                     val hz = cycles * 1000.0 / (now - t0)
                     tvLiveRate.text = String.format(Locale("tr", "TR"), "Tazeleme: saniyede %.1f tur", hz)
                     cycles = 0
@@ -456,6 +514,14 @@ class MainActivity : AppCompatActivity() {
     private fun stopLive() {
         liveJob?.cancel()
         liveJob = null
+    }
+
+    private fun resetLiveValues() {
+        latest.clear()
+        tvRpm.text = "—"
+        tvSpeed.text = "—"
+        rpmBar.setProgressCompat(0, false)
+        valueViews.values.forEach { it.text = "—" }
     }
 
     private fun renderLive() {
@@ -615,6 +681,7 @@ class MainActivity : AppCompatActivity() {
         busy = true
         tvStatus.text = message
         updateUi()
+        val elmAtStart = elm
         lifecycleScope.launch {
             try {
                 block()
@@ -622,9 +689,12 @@ class MainActivity : AppCompatActivity() {
                 throw ex
             } catch (ex: Exception) {
                 val msg = ex.message ?: ex.javaClass.simpleName
-                if (elm != null && msg.contains("koptu")) disconnect()
-                showError(msg)
-                if (elm == null) tvStatus.text = "Bağlı değil"
+                val lost = ex is ConnectionLostException
+                // Aynı kopmayı canlı veri döngüsü zaten bildirdiyse ikinci uyarı gösterme
+                val alreadyHandled = lost && elmAtStart != null && elm == null
+                if (lost && elm != null) disconnect()
+                if (!alreadyHandled) showError(msg)
+                tvStatus.text = if (elm == null) "Bağlı değil" else "Bağlı"
             } finally {
                 busy = false
                 updateUi()
