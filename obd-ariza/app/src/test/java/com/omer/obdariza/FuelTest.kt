@@ -2,6 +2,7 @@ package com.omer.obdariza
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FuelTest {
@@ -32,10 +33,22 @@ class FuelTest {
     }
 
     @Test
-    fun trimsAdjust() {
+    fun trimsDoNotChangeFuel() {
         val base = Fuel.compute(v(Pids.MAF to 10.0), FuelType.PETROL, false, 1.4)!!.litersPerHour
-        val rich = Fuel.compute(v(Pids.MAF to 10.0, Pids.STFT to 5.0, Pids.LTFT to 5.0), FuelType.PETROL, false, 1.4)!!
-        assertEquals(base * 1.10, rich.litersPerHour, 0.001)
+        val trimmed = Fuel.compute(v(Pids.MAF to 10.0, Pids.STFT to 5.0, Pids.LTFT to 20.0), FuelType.PETROL, false, 1.4)!!
+        assertEquals(base, trimmed.litersPerHour, 0.001)
+    }
+
+    @Test
+    fun overrunFuelCut() {
+        // 2800 rpm, 20 kPa: yokuş aşağı / gaz bırakılmış
+        val r = Fuel.compute(
+            v(Pids.RPM to 2800.0, Pids.MAP to 20.0, Pids.INTAKE to 18.0, Pids.SPEED to 95.0), FuelType.LPG, false, 1.4,
+        )!!
+        assertEquals(0.0, r.litersPerHour, 0.0)
+        // Rölantide düşük basınç kesme değildir
+        val idle = Fuel.compute(v(Pids.RPM to 750.0, Pids.MAP to 22.0, Pids.INTAKE to 18.0), FuelType.LPG, false, 1.4)!!
+        assertTrue(idle.litersPerHour > 0.3)
     }
 
     @Test

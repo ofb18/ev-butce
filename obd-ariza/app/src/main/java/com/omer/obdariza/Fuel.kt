@@ -69,11 +69,19 @@ object Fuel {
             source = FuelSource.MAP
         }
         if (rpm != null && rpm < 300) return FuelReading(0.0, source) // motor durmuş
+        if (isFuelCut(v)) return FuelReading(0.0, source)
 
-        // Kapalı döngüde beyin yakıtı düzeltme yüzdesi kadar artırıp azaltır
-        val trim = 1 + ((v[Pids.STFT.pid] ?: 0.0) + (v[Pids.LTFT.pid] ?: 0.0)) / 100
-        val lph = airGs * trim / fuel.afr * 3600 / fuel.densityGperL
+        // Kapalı döngüde karışım stokiyometrik tutulur: yakıt = hava / oran.
+        // Yakıt düzeltmeleri beynin enjektör hesabındaki sapmayı gösterir, gerçek karışımı değil.
+        val lph = airGs / fuel.afr * 3600 / fuel.densityGperL
         return FuelReading(lph.coerceAtLeast(0.0), source)
+    }
+
+    /** Motor freni: yüksek devirde manifold basıncı çok düşükse beyin yakıtı keser. */
+    fun isFuelCut(v: Map<Int, Double>): Boolean {
+        val rpm = v[Pids.RPM.pid] ?: return false
+        val map = v[Pids.MAP.pid] ?: return false
+        return rpm > 1300 && map < 24
     }
 
     /** Hız-yoğunluk yöntemi: dört zamanlı motor her iki turda bir silindir hacmi hava alır. */
