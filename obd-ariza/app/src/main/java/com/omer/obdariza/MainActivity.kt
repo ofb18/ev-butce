@@ -123,6 +123,8 @@ class MainActivity : AppCompatActivity() {
             if (night == Configuration.UI_MODE_NIGHT_YES) AppCompatDelegate.MODE_NIGHT_YES
             else AppCompatDelegate.MODE_NIGHT_NO
         setContentView(R.layout.activity_main)
+        val versionName = packageManager.getPackageInfo(packageName, 0).versionName
+        title = "${getString(R.string.app_name)} $versionName"
 
         tvStatus = findViewById(R.id.tvStatus)
         tvVehicle = findViewById(R.id.tvVehicle)
