@@ -769,7 +769,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun showVin(vin: String?) {
         if (vin == null) {
-            tvVin.text = "Araç şasi numarasını vermedi (2005 öncesi araçlarda yaygın)."
+            tvVin.text = "Araç şasi numarasını vermedi (eski protokollü araçlarda yaygın; şasi numarası ruhsatta yazar)."
             return
         }
         val sb = StringBuilder(vin)
