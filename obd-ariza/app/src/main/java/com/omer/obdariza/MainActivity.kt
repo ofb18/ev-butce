@@ -34,6 +34,7 @@ import com.google.android.material.progressindicator.LinearProgressIndicator
 import com.google.android.material.tabs.TabLayout
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.delay
@@ -104,6 +105,9 @@ class MainActivity : AppCompatActivity() {
         set(v) = prefs.edit().putFloat("engine_l", v.toFloat()).apply()
     private var fuelSource: FuelSource? = null
 
+    /** İzin ekranından dönünce kurulacak APK. */
+    private var pendingApk: File? = null
+
     private val permissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             if (granted) chooseDevice()
@@ -163,10 +167,12 @@ class MainActivity : AppCompatActivity() {
 
         buildLiveGrid()
         updateUi()
+        checkForUpdate()
     }
 
     override fun onResume() {
         super.onResume()
+        pendingApk?.let { if (canInstall()) { pendingApk = null; launchInstall(it) } }
         if (tabs.selectedTabPosition == 1) startLive()
     }
 
@@ -785,6 +791,70 @@ class MainActivity : AppCompatActivity() {
         btnInfo.isEnabled = connected && !busy
         btnRecord.isEnabled = connected || trip != null
         if (!connected && !busy) tvStatus.text = "Bağlı değil"
+    }
+
+    // ================= Güncelleme =================
+
+    private fun currentVersion(): Long {
+        val info = packageManager.getPackageInfo(packageName, 0)
+        @Suppress("DEPRECATION")
+        return if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
+    }
+
+    private fun checkForUpdate() {
+        lifecycleScope.launch {
+            val latest = withContext(Dispatchers.IO) { Updater.fetchLatest() } ?: return@launch
+            val current = currentVersion()
+            if (latest <= current || isFinishing) return@launch
+            AlertDialog.Builder(this@MainActivity)
+                .setTitle("Yeni sürüm var")
+                .setMessage("Yüklü: 1.0.$current\nYeni: 1.0.$latest\n\nŞimdi güncellensin mi?")
+                .setPositiveButton("Güncelle") { _, _ -> downloadUpdate(latest) }
+                .setNegativeButton("Sonra", null)
+                .show()
+        }
+    }
+
+    private fun downloadUpdate(n: Int) {
+        val dlg = AlertDialog.Builder(this)
+            .setTitle("Güncelleme indiriliyor")
+            .setMessage("%0")
+            .setCancelable(false)
+            .show()
+        lifecycleScope.launch {
+            val file = File(File(cacheDir, "updates"), "obd-ariza.apk")
+            try {
+                withContext(Dispatchers.IO) {
+                    Updater.download(n, file) { p -> runOnUiThread { dlg.setMessage("%$p") } }
+                }
+                dlg.dismiss()
+                if (canInstall()) {
+                    launchInstall(file)
+                } else {
+                    pendingApk = file
+                    toast("Bu uygulamaya \"bilinmeyen uygulamaları yükle\" izni verip geri dönün, kurulum başlayacak.")
+                    startActivity(
+                        Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                dlg.dismiss()
+                showError("Güncelleme indirilemedi: ${e.message ?: "bağlantı hatası"}")
+            }
+        }
+    }
+
+    private fun canInstall(): Boolean =
+        Build.VERSION.SDK_INT < 26 || packageManager.canRequestPackageInstalls()
+
+    private fun launchInstall(file: File) {
+        val uri = FileProvider.getUriForFile(this, "$packageName.files", file)
+        val i = Intent(Intent.ACTION_VIEW)
+            .setDataAndType(uri, "application/vnd.android.package-archive")
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        startActivity(i)
     }
 
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()
