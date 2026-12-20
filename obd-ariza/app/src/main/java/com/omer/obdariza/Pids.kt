@@ -43,6 +43,12 @@ object Pids {
     val TIMING = PidDef(0x0E, "Ateşleme avansı", "°", 1, 1) { it[0] / 2.0 - 64 }
     val FUEL = PidDef(0x2F, "Yakıt seviyesi", "%", 0, 1) { it[0] * 100.0 / 255 }
     val VOLTAGE = PidDef(0x42, "Beyin voltajı", "V", 1, 2) { (it[0] * 256 + it[1]) / 1000.0 }
+    val FUEL_RATE = PidDef(0x5E, "Yakıt akışı (araç)", "L/sa", 1, 2) { (it[0] * 256 + it[1]) / 20.0 }
+
+    /** Araçtan okunmayan, hesaplanan değerler (anahtarlar gerçek PID'lerle çakışmaz). */
+    val FUEL_L100 = PidDef(0x1001, "Anlık tüketim", "L/100 km", 1, 0) { 0.0 }
+    val FUEL_LPH = PidDef(0x1002, "Yakıt akışı", "L/sa", 2, 0) { 0.0 }
+    val DERIVED = listOf(FUEL_L100, FUEL_LPH)
 
     /** Canlı veri ekranındaki sıra. */
     val LIVE = listOf(RPM, SPEED, COOLANT, LOAD, THROTTLE, INTAKE, MAP, MAF, STFT, LTFT, TIMING, FUEL, VOLTAGE)
@@ -53,7 +59,7 @@ object Pids {
     /** Donmuş çerçevede gösterilenler. */
     val FREEZE = listOf(RPM, SPEED, COOLANT, LOAD, STFT, LTFT, MAP, INTAKE, THROTTLE)
 
-    fun byPid(pid: Int): PidDef? = LIVE.firstOrNull { it.pid == pid }
+    fun byPid(pid: Int): PidDef? = (LIVE + DERIVED).firstOrNull { it.pid == pid }
 
     /** 0100 / 0120 / 0140 yanıtındaki desteklenen PID bit maskesi (birden fazla beyin varsa birleşim). */
     fun parseSupported(raw: String, base: Int): Set<Int> {

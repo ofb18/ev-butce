@@ -96,6 +96,14 @@ class MainActivity : AppCompatActivity() {
 
     private val prefs by lazy { getSharedPreferences("obd", MODE_PRIVATE) }
 
+    private var fuelType: FuelType
+        get() = if (prefs.getString("fuel_type", null) == FuelType.LPG.name) FuelType.LPG else FuelType.PETROL
+        set(v) = prefs.edit().putString("fuel_type", v.name).apply()
+    private var displacementL: Double
+        get() = prefs.getFloat("engine_l", 1.4f).toDouble()
+        set(v) = prefs.edit().putFloat("engine_l", v.toFloat()).apply()
+    private var fuelSource: FuelSource? = null
+
     private val permissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             if (granted) chooseDevice()
@@ -437,14 +445,66 @@ class MainActivity : AppCompatActivity() {
         return Pids.LIVE.filter { e == null || e.isSupported(it.pid) }
     }
 
+    /** Tüketim için her turda okunacak PID'ler (araç yakıt akışı, MAF ya da MAP). */
+    private fun fuelFastPids(): Set<Int> {
+        val e = elm ?: return emptySet()
+        return Fuel.fastPids(e::isSupported, e.diesel == true)
+    }
+
+    private fun fuelAvailable(): Boolean = elm == null || fuelFastPids().isNotEmpty()
+
+    private fun computeFuel() {
+        val r = Fuel.compute(latest, fuelType, elm?.diesel == true, displacementL)
+        fuelSource = r?.source
+        if (r == null) {
+            latest.remove(Pids.FUEL_LPH.pid)
+            latest.remove(Pids.FUEL_L100.pid)
+            return
+        }
+        latest[Pids.FUEL_LPH.pid] = r.litersPerHour
+        val per100 = r.per100km(latest[Pids.SPEED.pid])
+        if (per100 != null) latest[Pids.FUEL_L100.pid] = per100 else latest.remove(Pids.FUEL_L100.pid)
+    }
+
+    private fun showFuelSettings() {
+        val view = layoutInflater.inflate(R.layout.dialog_fuel, null)
+        val group = view.findViewById<android.widget.RadioGroup>(R.id.rgFuel)
+        val etDisp = view.findViewById<android.widget.EditText>(R.id.etDisplacement)
+        val tvSource = view.findViewById<TextView>(R.id.tvFuelSource)
+        group.check(if (fuelType == FuelType.LPG) R.id.rbLpg else R.id.rbPetrol)
+        etDisp.setText(Fuel.format(displacementL))
+        tvSource.text = when (fuelSource) {
+            null -> "Hesap kaynağı: henüz veri yok."
+            else -> "Hesap kaynağı: ${fuelSource!!.label}." +
+                if (fuelSource == FuelSource.MAP) "\nBu yöntem motor hacmine göre tahmin yapar." else ""
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Yakıt hesabı")
+            .setView(view)
+            .setPositiveButton("Kaydet") { _, _ ->
+                fuelType = if (group.checkedRadioButtonId == R.id.rbLpg) FuelType.LPG else FuelType.PETROL
+                etDisp.text.toString().replace(',', '.').toDoubleOrNull()
+                    ?.takeIf { it in 0.6..6.0 }?.let { displacementL = it }
+                buildLiveGrid()
+                computeFuel()
+                renderLive()
+            }
+            .setNegativeButton("Vazgeç", null)
+            .show()
+    }
+
     /** Devir ve hız dışındaki değerler için kart ızgarası. */
     private fun buildLiveGrid() {
         liveGrid.removeAllViews()
         valueViews.clear()
-        for (def in liveDefs()) {
+        val fuelCards = if (fuelAvailable()) Pids.DERIVED else emptyList()
+        for (def in fuelCards + liveDefs()) {
             if (def.pid in Pids.FAST) continue
             val card = layoutInflater.inflate(R.layout.item_value, liveGrid, false)
-            card.findViewById<TextView>(R.id.tvName).text = "${def.name} (${def.unit})"
+            card.findViewById<TextView>(R.id.tvName).text =
+                if (def in Pids.DERIVED) "${def.name} · ${fuelType.label} (${def.unit})"
+                else "${def.name} (${def.unit})"
+            if (def in Pids.DERIVED) card.setOnClickListener { showFuelSettings() }
             valueViews[def.pid] = card.findViewById(R.id.tvValue)
             card.layoutParams = GridLayout.LayoutParams(
                 GridLayout.spec(GridLayout.UNDEFINED),
@@ -463,8 +523,10 @@ class MainActivity : AppCompatActivity() {
         if (liveJob?.isActive == true) return
         liveJob = lifecycleScope.launch {
             val defs = liveDefs()
-            val fast = defs.filter { it.pid in Pids.FAST }
-            val slow = defs.filter { it.pid !in Pids.FAST }
+            val fuelPids = fuelFastPids()
+            val fuelDefs = (listOf(Pids.FUEL_RATE) + defs).filter { it.pid in fuelPids }.distinct()
+            val fast = defs.filter { it.pid in Pids.FAST } + fuelDefs
+            val slow = defs.filter { it.pid !in Pids.FAST && it.pid !in fuelPids }
             var i = 0
             var cycles = 0
             var misses = 0
@@ -494,6 +556,7 @@ class MainActivity : AppCompatActivity() {
                     misses = 0
                 }
                 latest.putAll(values)
+                computeFuel()
                 renderLive()
                 trip?.let { t ->
                     if (values.isNotEmpty()) t.add(latest)
@@ -503,7 +566,8 @@ class MainActivity : AppCompatActivity() {
                 val now = System.currentTimeMillis()
                 if (now - t0 >= 3000 && misses < 5) {
                     val hz = cycles * 1000.0 / (now - t0)
-                    tvLiveRate.text = String.format(Locale("tr", "TR"), "Tazeleme: saniyede %.1f tur", hz)
+                    tvLiveRate.text = String.format(Locale("tr", "TR"), "Tazeleme: saniyede %.1f tur", hz) +
+                        (fuelSource?.let { "\nTüketim: ${it.label}, ${fuelType.label} (değiştirmek için karta dokunun)" } ?: "")
                     cycles = 0
                     t0 = now
                 }
@@ -522,6 +586,7 @@ class MainActivity : AppCompatActivity() {
         tvSpeed.text = "—"
         rpmBar.setProgressCompat(0, false)
         valueViews.values.forEach { it.text = "—" }
+        fuelSource = null
     }
 
     private fun renderLive() {
@@ -532,7 +597,7 @@ class MainActivity : AppCompatActivity() {
         latest[Pids.SPEED.pid]?.let { tvSpeed.text = Pids.SPEED.format(it) }
         for ((pid, tv) in valueViews) {
             val d = Pids.byPid(pid) ?: continue
-            latest[pid]?.let { tv.text = d.format(it) }
+            tv.text = latest[pid]?.let { d.format(it) } ?: if (pid == Pids.FUEL_L100.pid && latest[Pids.FUEL_LPH.pid] != null) "duruyor" else "—"
         }
     }
 
@@ -569,7 +634,7 @@ class MainActivity : AppCompatActivity() {
                 LineChartView.Series("Devir", 0xFFE65100.toInt(), t.series(Pids.RPM.pid)),
             )
         )
-        tvTripSummary.text = t.summary()
+        tvTripSummary.text = t.summary(fuelType.label)
     }
 
     private fun shareCsv() {

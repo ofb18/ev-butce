@@ -139,7 +139,12 @@ class Elm327 internal constructor(
         }
         isCan = ObdParser.detectCan(send("ATDPN")) ?: ObdParser.detectCan(send("ATDP"))
         readSupportedPids()
+        diesel = readReadiness()?.diesel
     }
+
+    /** Motor tipi (0101 yanıtından). null: bilinmiyor. */
+    var diesel: Boolean? = null
+        private set
 
     /** mode: 0x03 kayıtlı, 0x07 bekleyen, 0x0A kalıcı. Protokol bilinmiyorsa kod çözülmez. */
     fun readDtcs(mode: Int): DtcReply {

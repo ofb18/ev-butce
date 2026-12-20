@@ -38,7 +38,19 @@ class TripLog {
         return if (h > 0) distanceKm() / h else null
     }
 
-    fun summary(): String {
+    /** Yakıt akışının zamana göre integrali: harcanan litre. */
+    fun fuelLiters(): Double? {
+        val s = series(Pids.FUEL_LPH.pid)
+        if (s.size < 2) return null
+        var l = 0.0
+        for (i in 1 until s.size) {
+            val dtH = (s[i].first - s[i - 1].first) / 3_600_000.0
+            l += (s[i].second + s[i - 1].second) / 2 * dtH
+        }
+        return l
+    }
+
+    fun summary(fuelLabel: String = "Benzin"): String {
         val tr = Locale("tr", "TR")
         val lines = mutableListOf<String>()
         lines += "Süre: ${durationSec / 60} dk ${durationSec % 60} sn"
@@ -47,13 +59,18 @@ class TripLog {
         max(Pids.SPEED.pid)?.let { lines += String.format(tr, "En yüksek hız: %.0f km/sa", it) }
         max(Pids.RPM.pid)?.let { lines += String.format(tr, "En yüksek devir: %.0f rpm", it) }
         max(Pids.COOLANT.pid)?.let { lines += String.format(tr, "En yüksek motor suyu: %.0f °C", it) }
+        fuelLiters()?.let { l ->
+            lines += String.format(tr, "Harcanan yakıt (%s, yaklaşık): %.2f L", fuelLabel, l)
+            val km = distanceKm()
+            if (km >= 0.5) lines += String.format(tr, "Ortalama tüketim: %.1f L/100 km", l / km * 100)
+        }
         lines += "Ölçüm sayısı: ${rows.size}"
         return lines.joinToString("\n")
     }
 
     /** Türkçe Excel ile uyumlu: ';' ayraç, ',' ondalık. */
     fun toCsv(): String {
-        val pids = Pids.LIVE.filter { d -> rows.any { d.pid in it.values } }
+        val pids = (Pids.DERIVED + Pids.LIVE).filter { d -> rows.any { d.pid in it.values } }
         val sb = StringBuilder("﻿")
         sb.append("Saat;Geçen süre (sn);")
         sb.append(pids.joinToString(";") { "${it.name} (${it.unit})" })
