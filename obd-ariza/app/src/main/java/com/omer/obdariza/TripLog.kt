@@ -11,6 +11,35 @@ class TripLog {
     val startedAt: Long = System.currentTimeMillis()
     val rows = mutableListOf<Row>()
 
+    /** Sürücünün "LPG'ye geçti"ye bastığı an (kayıt başından ms). */
+    var lpgSwitchMs: Long? = null
+        private set
+
+    fun markLpgSwitch() {
+        lpgSwitchMs = rows.lastOrNull()?.tMs ?: (System.currentTimeMillis() - startedAt)
+    }
+
+    /** Motorun çalıştığı an: devrin 400 altından üstüne çıktığı ilk ölçüm. Kayıt motor çalışırken başladıysa null. */
+    fun engineStartMs(): Long? {
+        var wasOff = false
+        for (r in rows) {
+            val rpm = r.values[Pids.RPM.pid] ?: continue
+            if (rpm < 400) wasOff = true
+            else if (wasOff) return r.tMs
+        }
+        return null
+    }
+
+    /** Motor çalıştıktan kaç saniye sonra LPG'ye geçildi. */
+    fun lpgDelaySec(): Long? {
+        val start = engineStartMs() ?: return null
+        val sw = lpgSwitchMs ?: return null
+        return if (sw >= start) (sw - start) / 1000 else null
+    }
+
+    private fun valueAt(tMs: Long, pid: Int): Double? =
+        rows.lastOrNull { it.tMs <= tMs && pid in it.values }?.values?.get(pid)
+
     fun add(values: Map<Int, Double>) {
         rows += Row(System.currentTimeMillis() - startedAt, values.toMap())
     }
@@ -54,6 +83,20 @@ class TripLog {
         val tr = Locale("tr", "TR")
         val lines = mutableListOf<String>()
         lines += "Süre: ${durationSec / 60} dk ${durationSec % 60} sn"
+        val clock = SimpleDateFormat("HH:mm:ss", Locale.US)
+        val start = engineStartMs()
+        if (start != null) {
+            val c = valueAt(start, Pids.COOLANT.pid)
+            lines += "Motor çalıştı: ${clock.format(Date(startedAt + start))}" +
+                (c?.let { String.format(tr, " (motor suyu %.0f °C)", it) } ?: "")
+        }
+        lpgSwitchMs?.let { sw ->
+            val c = valueAt(sw, Pids.COOLANT.pid)
+            val delay = lpgDelaySec()
+            lines += "LPG'ye geçti: ${clock.format(Date(startedAt + sw))}" +
+                (delay?.let { ", çalıştıktan ${it / 60} dk ${it % 60} sn sonra" } ?: "") +
+                (c?.let { String.format(tr, " (motor suyu %.0f °C)", it) } ?: "")
+        }
         lines += String.format(tr, "Mesafe (yaklaşık): %.1f km", distanceKm())
         avgSpeed()?.let { lines += String.format(tr, "Ortalama hız: %.0f km/sa", it) }
         max(Pids.SPEED.pid)?.let { lines += String.format(tr, "En yüksek hız: %.0f km/sa", it) }
@@ -72,13 +115,21 @@ class TripLog {
     fun toCsv(): String {
         val pids = (Pids.DERIVED + Pids.LIVE).filter { d -> rows.any { d.pid in it.values } }
         val sb = StringBuilder("﻿")
-        sb.append("Saat;Geçen süre (sn);")
+        sb.append("Saat;Geçen süre (sn);Olay;")
         sb.append(pids.joinToString(";") { "${it.name} (${it.unit})" })
         sb.append("\r\n")
         val clock = SimpleDateFormat("HH:mm:ss", Locale.US)
+        val start = engineStartMs()
+        val lpgRow = lpgSwitchMs?.let { sw -> rows.lastOrNull { it.tMs <= sw } ?: rows.firstOrNull() }
         for (r in rows) {
             sb.append(clock.format(Date(startedAt + r.tMs))).append(';')
             sb.append(String.format(Locale("tr", "TR"), "%.1f", r.tMs / 1000.0)).append(';')
+            sb.append(
+                listOfNotNull(
+                    "Motor çalıştı".takeIf { r.tMs == start },
+                    "LPG'ye geçti".takeIf { r === lpgRow },
+                ).joinToString(", ")
+            ).append(';')
             sb.append(pids.joinToString(";") { d -> r.values[d.pid]?.let { d.format(it) } ?: "" })
             sb.append("\r\n")
         }

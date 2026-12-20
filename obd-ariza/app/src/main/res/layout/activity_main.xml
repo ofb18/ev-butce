@@ -255,6 +255,14 @@
                     android:layout_marginTop="12dp"
                     android:text="Sürüş kaydını başlat" />
 
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnLpg"
+                    style="@style/Widget.Material3.Button.TonalButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="LPG'ye geçti"
+                    android:visibility="gone" />
+
                 <TextView
                     android:id="@+id/tvTripTitle"
                     android:layout_width="match_parent"

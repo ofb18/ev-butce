@@ -70,6 +70,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var liveGrid: GridLayout
     private lateinit var tvLiveRate: TextView
     private lateinit var btnRecord: MaterialButton
+    private lateinit var btnLpg: MaterialButton
     private lateinit var tvTripTitle: TextView
     private lateinit var chart: LineChartView
     private lateinit var tvTripSummary: TextView
@@ -141,6 +142,7 @@ class MainActivity : AppCompatActivity() {
         liveGrid = findViewById(R.id.liveGrid)
         tvLiveRate = findViewById(R.id.tvLiveRate)
         btnRecord = findViewById(R.id.btnRecord)
+        btnLpg = findViewById(R.id.btnLpg)
         tvTripTitle = findViewById(R.id.tvTripTitle)
         chart = findViewById(R.id.chart)
         tvTripSummary = findViewById(R.id.tvTripSummary)
@@ -156,6 +158,7 @@ class MainActivity : AppCompatActivity() {
         btnRead.setOnClickListener { readCodes() }
         btnClear.setOnClickListener { confirmClear() }
         btnRecord.setOnClickListener { if (trip == null) startTrip() else stopTrip() }
+        btnLpg.setOnClickListener { markLpg() }
         btnShareCsv.setOnClickListener { shareCsv() }
         btnInfo.setOnClickListener { readVehicleInfo() }
 
@@ -565,7 +568,14 @@ class MainActivity : AppCompatActivity() {
                 computeFuel()
                 renderLive()
                 trip?.let { t ->
-                    if (values.isNotEmpty()) t.add(latest)
+                    if (values.isNotEmpty()) {
+                        val startedBefore = t.engineStartMs() != null
+                        t.add(latest)
+                        // Motor yeni çalıştı: ilk dakikalar benzinle yanar
+                        if (!startedBefore && t.engineStartMs() != null && t.lpgSwitchMs == null) {
+                            setFuel(FuelType.PETROL)
+                        }
+                    }
                     btnRecord.text = "Kaydı durdur  (${t.durationSec / 60}:${"%02d".format(t.durationSec % 60)})"
                 }
                 cycles++
@@ -609,6 +619,24 @@ class MainActivity : AppCompatActivity() {
 
     // ================= Sürüş kaydı =================
 
+    private fun setFuel(f: FuelType) {
+        if (fuelType == f) return
+        fuelType = f
+        buildLiveGrid()
+        computeFuel()
+        renderLive()
+    }
+
+    private fun markLpg() {
+        val t = trip ?: return
+        t.markLpgSwitch()
+        setFuel(FuelType.LPG)
+        btnLpg.isEnabled = false
+        val d = t.lpgDelaySec()
+        btnLpg.text = if (d != null) "LPG'ye geçti ✓  (çalıştıktan ${d / 60}:${"%02d".format(d % 60)} sonra)"
+        else "LPG'ye geçti ✓"
+    }
+
     private fun startTrip() {
         if (elm == null) {
             toast("Önce adaptöre bağlanın.")
@@ -617,6 +645,9 @@ class MainActivity : AppCompatActivity() {
         trip = TripLog()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         btnRecord.text = "Kaydı durdur"
+        btnLpg.text = "LPG'ye geçti"
+        btnLpg.isEnabled = true
+        btnLpg.visibility = View.VISIBLE
         startLive()
     }
 
@@ -625,6 +656,7 @@ class MainActivity : AppCompatActivity() {
         trip = null
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         btnRecord.text = "Sürüş kaydını başlat"
+        btnLpg.visibility = View.GONE
         if (tabs.selectedTabPosition != 1) stopLive()
         if (t.rows.isEmpty()) {
             toast("Kayıtta veri yok.")
