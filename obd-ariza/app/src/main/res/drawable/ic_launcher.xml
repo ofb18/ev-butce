@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <path android:fillColor="#1565C0" android:pathData="M24,2a22,22 0,1 1,0 44a22,22 0,1 1,0 -44z" />
+    <!-- motor arıza lambası simgesi -->
+    <path android:fillColor="#FFC107"
+        android:pathData="M14,18h4v-2h8v2h3l3,3h3v-2h2v10h-2v-2h-3v4l-3,3h-12l-3,-3h-2v-3h-2v4h-2v-12h2v4h2v-3l2,-2h1z" />
+</vector>

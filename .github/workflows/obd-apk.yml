@@ -1,0 +1,53 @@
+name: OBD Arıza APK
+
+on:
+  push:
+    paths:
+      - "obd-ariza/**"
+      - ".github/workflows/obd-apk.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: obd-ariza
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+
+      - name: Testler
+        run: gradle testDebugUnitTest --no-daemon
+
+      - name: APK derle
+        run: gradle assembleDebug --no-daemon
+
+      - name: APK'yı yükle (Actions artifact)
+        uses: actions/upload-artifact@v4
+        with:
+          name: obd-ariza-apk
+          path: obd-ariza/app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Release oluştur (telefondan indirmek için)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk obd-ariza-1.0.${{ github.run_number }}.apk
+          gh release create "obd-v1.0.${{ github.run_number }}" \
+            "obd-ariza-1.0.${{ github.run_number }}.apk" \
+            --target "${{ github.sha }}" \
+            --title "OBD Arıza 1.0.${{ github.run_number }}" \
+            --notes "Telefona indirip kurun. İlk kurulumda 'bilinmeyen kaynaklara izin ver' sorulabilir." \
+            --prerelease
